@@ -18,25 +18,58 @@
 <br>
 
 ## 프로젝트 소개
-- **이름**: 프로젝트 이름
+- **이름**: Re-Fit
 - **목표**: (서비스가 해결하고자 하는 문제 또는 목적)
+  - 문제: 취준생은 준비가 되었는지를 판단하기보다, 준비가 부족한 이유와 보완 방향을 알기 어려움
+  - 목적: 취준생이 채용공고 기준으로 부족한 근거를 인식하고 보완 가능한 실행 계획을 갖도록 돕는다.
 
 <br>
 
 ## 주요 기능
-- 기능 1 (예: 모임 개설 / 참여 / 삭제)
-- 기능 2
-- 기능 3
-- 기능 4
+- 기능 1: 현직자 검색
+- 기능 2: 커피챗
+- 기능 3: 현직자 코멘트 + AI 분석을 통한 개인화 분석 리포트 제공
 
 <br>
 
 ## 팀원 소개
 
-| 이름 | 역할 | 주요 업무 |
-|------------------|------|------------|
-| 이름 (예: daniel.jeong) | 백엔드 | - |
-| 이름 | 프론트엔드 | - |
+<table>
+  <tr>
+    <th>AI</th>
+    <th>Frontend</th>
+    <th>Backend</th>
+    <th>DevOps</th>
+    <th>DevOps</th>
+    <th>DevOps</th>
+  </tr>
+  <tr>
+    <td align="center">
+      <img src="https://github.com/gyur2.png" width="120" alt="gyur2" /><br/>
+      <a href="https://github.com/gyur2">@gyur2</a>
+    </td>
+    <td align="center">
+      <img src="https://github.com/Debuging-JunSeoPark.png" width="120" alt="FE_juncci" /><br/>
+      <a href="https://github.com/Debuging-JunSeoPark">@FE_juncci</a>
+    </td>
+    <td align="center">
+      <img src="https://github.com/Eeeegarden.png" width="120" alt="Eeeegarden" /><br/>
+      <a href="https://github.com/Eeeegarden">@Eeeegarden</a>
+    </td>
+    <td align="center">
+      <img src="https://github.com/Min-su-Jeong.png" width="120" alt="Min-su-Jeong" /><br/>
+      <a href="https://github.com/Min-su-Jeong">@Min-su-Jeong</a>
+    </td>
+    <td align="center">
+      <img src="https://github.com/yseo14.png" width="120" alt="Yoonseo Lee" /><br/>
+      <a href="https://github.com/yseo14">@Yoonseo Lee</a>
+    </td>
+    <td align="center">
+      <img src="https://github.com/cozyrim.png" width="120" alt="Chaerim Han" /><br/>
+      <a href="https://github.com/cozyrim">@Chaerim Han</a>
+    </td>
+  </tr>
+</table>
 
 <br>
 
@@ -54,10 +87,10 @@
 
 | 기간 | 주요 작업 |
 |------|-----------|
-| MM/DD ~ MM/DD | 기획 |
-| MM/DD ~ MM/DD | 디자인 |
-| MM/DD ~ MM/DD | 개발 |
-| MM/DD ~ MM/DD | 테스팅 및 배포 |
+| 25.12.22 ~ 26.01.04 | 서비스 기획 및 검토 |
+| 26.01.05 ~ 26.01.18 | 설계 |
+| 26.01.19 ~ 26.02.01 | MVP 개발 |
+| 26.02.06 ~ 26.02.08 | 1차 배포 및 출시 |
 
 <br>
 
@@ -67,10 +100,10 @@
 <br>
 
 ## API 명세서
-- [Google Sheet](#)
+- [Google Sheet](https://docs.google.com/spreadsheets/d/1QBs7dQOcjjIGcdijpyEEc1earnJgpRAvaCMY7v1ZS5s/edit?usp=drive_link)
 
 <br>
 
 ## 하위 위키 보기
-- [Frontend Wiki 바로가기](#)
-- [Backend Wiki 바로가기](#)
+- [Frontend Wiki 바로가기](https://github.com/100-hours-a-week/19-team-project-wiki/wiki/Frontend-Wiki)
+- [Backend Wiki 바로가기](https://github.com/100-hours-a-week/19-team-project-wiki/wiki/Backend-Wiki)
