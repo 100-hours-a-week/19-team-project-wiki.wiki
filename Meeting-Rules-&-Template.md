@@ -10,8 +10,12 @@
 
 3. Github Wiki 관리 규칙
 
-- **파일명 컨벤션:** `YYYY-MM-DD-회의주제.md` (예: `2026-01-05-기획안-확정.md`)
-- **업로드 경로:** Wiki 내 `Meetings` 폴더 하위에 저장한다.
+- **파일명 컨벤션:** `YYYY-MM-DD-회의주제` (예: `2026-01-05-기획안-확정`)
+- **업로드 방식** 
+   1. 아래 템플릿을 복사 후 내용을 채워 넣은 뒤, [Wiki 페이지](https://github.com/100-hours-a-week/19-team-project-wiki/wiki)의 우측 상단 New page 버튼을 눌러 문서를 작성한다. 
+   2. 회의록을 업로드 후 링크를 복사하여 사이드바에 "Team meetings" 토글 하위에 저장한다. 
+      <img width="2546" height="1190" alt="image" src="https://github.com/user-attachments/assets/8e6470e5-1405-40f0-8115-c796db95f36c" />
+
 
 ```
 # [YYYY-MM-DD] 회의 제목 입력
