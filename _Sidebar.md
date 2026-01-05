@@ -3,12 +3,31 @@
         <li><a href="https://naver.com"> 🦗 테스트1</a> </li>
     </ul>
 
-<h1> 🤝 협업 문서 </h1>
+<h1> 🤝 Meetings </h1>
     <details>
         <summary>
-            📄 회의록
+            📄 Team Meetings
         </summary>
         <ul>
-            <li><a href="https://">회의 규칙 및 템플릿</a></li>
+            <li><a href="https://github.com/100-hours-a-week/19-team-project-wiki/wiki/Meeting-Rules-&-Template">회의 규칙 및 템플릿</a></li>
+        </ul>
+    </details>
+    <details>
+        <summary>
+            📄 PM Meetings
+        </summary>
+        <ul>
+            <li><a href="https://github.com/100-hours-a-week/19-team-project-wiki/wiki/PM%E2%80%90Meeting%E2%80%90Template">PM Meeting template</a></li>
+        </ul>
+        <ul>
+            <li><a href="https://github.com/orgs/100-hours-a-week/projects/300/views/1?pane=issue&itemId=147655057&issue=100-hours-a-week%7C19-team-project-wiki%7C22"> 26.01.05 (월)</a></li>
+        </ul>
+    </details>
+    <details>
+        <summary>
+            📄 PL Meetings
+        </summary>
+        <ul>
+            <li><a href="https://github.com/100-hours-a-week/19-team-project-wiki/wiki/PL%E2%80%90Meeting%E2%80%90Template">PL Meeting template</a></li>
         </ul>
     </details>
