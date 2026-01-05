@@ -11,6 +11,9 @@
         <ul>
             <li><a href="https://github.com/100-hours-a-week/19-team-project-wiki/wiki/Meeting-Rules-&-Template">회의 규칙 및 템플릿</a></li>
         </ul>
+        <ul>
+            <li><a href="https://github.com/100-hours-a-week/19-team-project-wiki/wiki/%5BYYYY%E2%80%90MM%E2%80%90DD%5D-%ED%9A%8C%EC%9D%98-%EC%A0%9C%EB%AA%A9-%EC%9E%85%EB%A0%A5">예시</a></li>
+        </ul>
     </details>
     <details>
         <summary>
