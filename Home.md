@@ -77,9 +77,9 @@
 
 | 분류 | 기술 |
 |------|------|
-| Frontend | Ex) React, TypeScript |
-| Backend | Ex) Spring Boot |
-| DevOps | Ex) GitHub Actions, Docker, Nginx, AWS |
+| Frontend | React, TypeScript |
+| Backend | Spring Boot |
+| DevOps | GitHub Actions, Docker, Nginx, AWS |
 
 <br>
 
