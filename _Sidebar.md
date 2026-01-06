@@ -9,7 +9,7 @@
         <li><a href=""> 📱 Frontend Wiki</a> </li>
     </ul>
     <ul>
-        <li><a href=""> ☁️ Cloud Wiki</a> </li>
+        <li><a href="https://github.com/100-hours-a-week/19-team-project-wiki/wiki/Cloud-Wiki"> ☁️ Cloud Wiki</a> </li>
     </ul>
 
 <h1> 🤝 Meetings </h1>
