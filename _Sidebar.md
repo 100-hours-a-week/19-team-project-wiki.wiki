@@ -1,6 +1,15 @@
-<h1> 🦷 Test1 </h1>
+<h1> 📜 Wiki </h1>
     <ul>
-        <li><a href=""> 🦗 테스트1</a> </li>
+        <li><a href=""> 🤖 AI Wiki</a> </li>
+    </ul>
+    <ul>
+        <li><a href=""> 🌱 Backend Wiki</a> </li>
+    </ul>
+    <ul>
+        <li><a href=""> 📱 Frontend Wiki</a> </li>
+    </ul>
+    <ul>
+        <li><a href=""> ☁️ Cloud Wiki</a> </li>
     </ul>
 
 <h1> 🤝 Meetings </h1>
