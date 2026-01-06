@@ -26,28 +26,9 @@
 <br>
 
 ## 주요 기능
-- 기능 1: 현직자 검색 및 매칭 (AI Agent)
-- 기능 2: 구직자–현직자 간 비동기 1:1 커피챗
-- 기능 3: 현직자 코멘트 + AI 분석을 통한 개인화 분석 리포트 제공
-
-<br>
-
-## 타겟
-
-취준생
-
-<br>
-
-## 핵심 기능
-
-현직자 코멘트와 AI 분석으로 부족한 근거와 보완 계획을 담은 개인화 리포트 제공
-
-<br>
-
-## 비전
-
-취업을 합격 예측의 문제가 아니라, 판단에 필요한 근거를 하나씩 쌓아가는 과정으로 전환한다.
-⇒ 취업 준비를 감이 아닌 근거와 실행의 과정으로 만든다.
+- 기능 1: 현직자 검색 및 AI 추천 
+- 기능 2: 현직자와의 비동기 커피챗
+- 기능 3: 피드백 기반 AI 개인화 분석 리포트 생성
 
 <br>
 
@@ -96,8 +77,8 @@
 
 | 분류 | 기술 |
 |------|------|
-| Frontend | React, TypeScript |
-| Backend | Spring Boot |
+| Frontend | React, TypeScript, Next.js |
+| Backend | Java, Spring Boot, PostgreSQL, Redis, RabbitMQ |
 | DevOps | GitHub Actions, Docker, Nginx, AWS |
 
 <br>
