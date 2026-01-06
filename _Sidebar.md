@@ -1,50 +1,30 @@
 <h1> 📊 Re-Fit </h1>
     <ul>
         <li><a href="https://github.com/100-hours-a-week/19-team-project-wiki/wiki"> Home</a> </li>
-    </ul>
-    <ul>
         <li><a href="https://github.com/100-hours-a-week/19-team-project-wiki/wiki/Vision"> Vision</a> </li>
     </ul>
 
 <h1> 📕 Wiki </h1>
     <ul>
         <li><a href="https://github.com/100-hours-a-week/19-team-project-wiki/wiki/Frontend-Wiki"> Frontend Wiki</a> </li>
-    </ul>
-    <ul>
         <li><a href="https://github.com/100-hours-a-week/19-team-project-wiki/wiki/Backend-Wiki"> Backend Wiki</a> </li>
-    </ul>
-    <ul>
         <li><a href="https://github.com/100-hours-a-week/19-team-project-wiki/wiki/AI-Wiki"> AI Wiki</a> </li>
-    </ul>
-    <ul>
         <li><a href="https://github.com/100-hours-a-week/19-team-project-wiki/wiki/Cloud-Wiki"> Cloud Wiki</a> </li>
     </ul>
 
 <h1> 📗 Docs </h1>
     <ul>
         <li><a href="https://docs.google.com/spreadsheets/d/1QBs7dQOcjjIGcdijpyEEc1earnJgpRAvaCMY7v1ZS5s/edit?usp=sharing"> API Spec</a> </li>
-    </ul>
-    <ul>
         <li><a href="https://www.erdcloud.com/d/TsT4E4Cqrxz7erpAb"> ERD</a> </li>
-    </ul>
-    <ul>
         <li><a href="https://docs.google.com/spreadsheets/d/12JYvaf5Xou-VlDUWshLekFJxJN0SJeisCq7YqXl5BpY/edit?usp=sharing"> TC/TS</a> </li>
-    </ul>
-    <ul>
         <li><a href="https://docs.google.com/presentation/d/1yGEEWFOU2RaZvii4BfPdISCrtwf8vm-GyjSZGVDhwM4/edit?usp=sharing"> PPT</a> </li>
-    </ul>
-    <ul>
         <li><a href="https://www.figma.com/board/o1WfwQdPfJIe92c327FJZV/19-team-ideation?node-id=0-1&t=C4pdbNkVvxBi4mup-1"> Ideation (Figjam)</a> </li>
-    </ul>
-    <ul>
         <li><a href="https://www.figma.com/design/GSMNgeO0I38f38jrU8EHfG/19%ED%8C%80-%EA%B8%B0%ED%9A%8D-%EB%AC%B8%EC%84%9C?node-id=7223-21707&t=IskIBrJBahNMcvNA-1"> Planning (Figma)</a> </li>
     </ul>
 
 <h1> 📘 Plan </h1>
     <ul>
         <li><a href="https://github.com/100-hours-a-week/19-team-project-wiki/wiki/Product%E2%80%90Backlog%E2%80%90Template"> Product Plan</a> </li>
-    </ul>
-    <ul>
         <li><a href="https://github.com/100-hours-a-week/19-team-project-wiki/wiki/Release%E2%80%90Planning%E2%80%90Template"> Development Plan</a> </li>
     </ul>
 
