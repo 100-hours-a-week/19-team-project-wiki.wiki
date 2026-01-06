@@ -1,6 +1,6 @@
 <h1> 🦷 Test1 </h1>
     <ul>
-        <li><a href="https://naver.com"> 🦗 테스트1</a> </li>
+        <li><a href=""> 🦗 테스트1</a> </li>
     </ul>
 
 <h1> 🤝 Meetings </h1>
