@@ -2,6 +2,6 @@
 이 위키는 Re-fit 서비스의 클라우드 인프라 아키텍처, CI/CD 자동화, 보안, 운영, IaC 등 전반적인 구성요소를 문서화한 공간입니다. 
 
 ## 🪜 단계별 설계 문서
-### [1단계: Big Bang 방식 수작업 배포 설계](https://github.com/100-hours-a-week/19-team-project-wiki/wiki/Big-Bang)
+### [1단계: Big Bang 방식 수작업 배포 설계](https://github.com/100-hours-a-week/19-team-project-wiki/wiki/%5BCL%5D-1.-Big-Bang-%EB%B0%A9%EC%8B%9D-%EC%88%98%EC%9E%91%EC%97%85-%EB%B0%B0%ED%8F%AC-%EC%84%A4%EA%B3%84)
 ### [2단계: CI(지속적 통합) 파이프라인 구축 설계](url)
 ### [3단계: CD(지속적 배포) 파이프라인 구축](url)
