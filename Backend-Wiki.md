@@ -118,7 +118,15 @@ deploy |
 <br />
 
 ## ERD
-> ERD 이미지 또는 링크 삽입
+> [ERD CLOUD](https://www.erdcloud.com/d/TsT4E4Cqrxz7erpAb)
+
+<br />
+
+> [ERD 테이블 정의서 노션](https://alike-mollusk-f99.notion.site/V3-Database-2e04457255fc80728311c35d9f575d37?source=copy_link)
+
+## ERD 테이블 정의서
+
+
 
 <br />
 
