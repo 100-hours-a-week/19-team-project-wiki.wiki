@@ -110,6 +110,9 @@ Big Bang 방식의 수작업 배포는 인프라 자원 효율성과 구조적 �
 <ul>
 <li>
 <p>아마존 ec2 인스턴스 비교</p>
+
+<img width="2156" height="209" alt="스크린샷 2026-01-07 오후 9 04 36" src="https://github.com/user-attachments/assets/e9d7c6b9-65bd-4ca5-b513-c2acd56632ce" />
+
 <p><a href="https://instances.vantage.sh/?id=1bd8f2018a42cf614ab65f1b34876d9f22028d48">Amazon EC2 Instance Comparison</a></p>
 </li>
 </ul>
@@ -129,10 +132,13 @@ Big Bang 방식의 수작업 배포는 인프라 자원 효율성과 구조적 �
 <li>벤치마크 결과 동일한 PostgresSQL 환경에서 Undertow(282k RPS)는 <strong>Tomcat(232k RPS)</strong> 대비 약 <strong>20% 이상의 높은 처리량</strong>을 보여주므로, 제한된 사양의 EC2 인스턴스에서 더 효율적이라고 판단했다.</li>
 </ul>
 <p>2025년 기준 Round 23 최신 데이터 (TechEmpower Benchmarks)</p>
-<p><img src="attachment:01694281-9259-4ff3-bd33-194154eed9c0:%E1%84%89%E1%85%B3%E1%84%8F%E1%85%B3%E1%84%85%E1%85%B5%E1%86%AB%E1%84%89%E1%85%A3%E1%86%BA_2026-01-07_%E1%84%8B%E1%85%A9%E1%84%92%E1%85%AE_8.10.38.png" alt="스크린샷 2026-01-07 오후 8.10.38.png"></p>
-<p><img src="attachment:63ce03a1-63f9-4040-9de3-3aa0e0e156df:%E1%84%89%E1%85%B3%E1%84%8F%E1%85%B3%E1%84%85%E1%85%B5%E1%86%AB%E1%84%89%E1%85%A3%E1%86%BA_2026-01-07_%E1%84%8B%E1%85%A9%E1%84%92%E1%85%AE_8.10.10.png" alt="스크린샷 2026-01-07 오후 8.10.10.png"></p>
-<p><img src="attachment:e3f08154-8364-467c-a8bf-ac67cba45ca0:%E1%84%89%E1%85%B3%E1%84%8F%E1%85%B3%E1%84%85%E1%85%B5%E1%86%AB%E1%84%89%E1%85%A3%E1%86%BA_2026-01-07_%E1%84%8B%E1%85%A9%E1%84%92%E1%85%AE_8.09.37.png" alt="스크린샷 2026-01-07 오후 8.09.37.png"></p>
-<p><img src="attachment:07e7c4e2-22b2-4fd9-870c-889fe82e657f:%E1%84%89%E1%85%B3%E1%84%8F%E1%85%B3%E1%84%85%E1%85%B5%E1%86%AB%E1%84%89%E1%85%A3%E1%86%BA_2026-01-07_%E1%84%8B%E1%85%A9%E1%84%92%E1%85%AE_8.08.58.png" alt="스크린샷 2026-01-07 오후 8.08.58.png"></p>
+
+<img width="1128" height="29" alt="비교표1" src="https://github.com/user-attachments/assets/49aae683-cf63-44ce-b7f9-6d66ffe4bf48" />
+<img width="1132" height="28" alt="비교표2" src="https://github.com/user-attachments/assets/64841246-e485-411a-adaf-efabf47d1200" />
+<img width="1132" height="22" alt="비교표3" src="https://github.com/user-attachments/assets/d1255631-f79b-473f-9491-7e2885a40952" />
+<img width="1135" height="24" alt="비교표4" src="https://github.com/user-attachments/assets/1328eadf-1589-48b0-a4f2-a17faccfa665" />
+
+
 <p>내장 서버를 Tomcat에서 Undertow로 변경하였을 때</p>
 <ul>
 <li>undertow를 사용하기 유리한 상황
