@@ -176,6 +176,170 @@ t3a.medium | 25,849.813 | ₩67.7758 | ₩49,476 | 낮음 (성능 최하위)
 </ul>
 
 ---
+<h1>[의사결정서] 초기 MVP 배포를 위한 웹 서버 선정: Caddy</h1>
+<h2>1. 개요 (Context)</h2>
+<p>우리 서비스는 현재 <strong>초기 MVP 단계</strong>로, 최소한의 리소스(단일 인스턴스) 내에서 <strong>프론트엔드(정적 파일), 백엔드(Spring Boot, WebSocket),  DB</strong>를 동시에 운영해야 합니다. 1차 배포의 핵심 목표는 <strong>빠른 기능 검증 및 시장 반응 조사</strong>이며, 이를 위해 운영 공수를 최소화하면서 안정적인 서비스를 제공할 수 있는 웹 서버가 필요합니다.</p>
+<h2>2. 기술 선정 결과: Caddy</h2>
+<p>다양한 웹 서버(Apache, Nginx, h2o 등)를 검토한 결과, <strong>Caddy</strong>를 최종 웹 서버로 선정하였습니다.</p>
+<ol>
+<li><strong>생산성 최우선:</strong> Nginx는 업계 표준의 고성능을 자랑하지만 SSL 설정 및 WebSocket 프록시 관리에 수동 공수가 발생합니다. 반면 <strong>Caddy는 HTTPS와 WebSocket을 완전히 자동화</strong>하여, 인프라 구축 시간을 0에 가깝게 줄이고 서비스 로직 검증에 모든 역량을 집중할 수 있게 합니다.</li>
+<li><strong>충분한 성능:</strong> Nginx의 압도적 RPS(초당 요청 수)는 수십만 명 규모의 트래픽에서 유의미해집니다. 현재 MVP 단계에서 Caddy의 처리 능력(초당 수만 건)은 이미 충분한 성능(Overkill)이며, 사용자 체감 속도 차이는 미미합니다.</li>
+<li><strong>리소스 최적화:</strong> 단일 인스턴스(RAM 4GB) 환경에서 Apache의 스레드 기반 구조는 리소스 경합 위험이 큽니다. Caddy는 <strong>경량 고루틴(Goroutine) 아키텍처</strong>를 사용하여 Nginx 못지않은 저전력·고효율 운영이 가능합니다.</li>
+</ol>
+<p><strong>결론적으로, 현시점 우리 팀에게 가장 가치 있는 자원은 '개발자의 시간'입니다. 미세한 한계 성능을 위해 운영 공수를 늘리기보다, Caddy를 통해 안정성과 속도를 동시에 챙기기로 결정하였습니다.</strong></p>
+<hr>
+<h2>3. 선정 근거</h2>
+<h3>3-1. 운영 리소스 최소화: 자동 HTTPS (SSL)</h3>
+<ul>
+<li><strong>내용:</strong> Caddy는 도메인 DNS/포트 오픈 등 기본 전제가 충족되면 ACME 기반 인증서 발급·갱신 및 HTTP→HTTPS 리다이렉트를 자동으로 처리합니다.
+<ul>
+<li>기본전제:
+<ul>
+<li>DNS A/AAAA 설정 완료</li>
+<li>80/443 외부 오픈 + Caddy 바인딩 가능</li>
+<li>인증서 저장 경로 영속 디스크(재부팅/재배포 시 유지)</li>
+</ul>
+</li>
+</ul>
+</li>
+<li><strong>이유:</strong> Nginx나 Apache는 Certbot 설치, 갱신 스케줄러(Cron) 설정 등 추가적인 관리 작업이 필요합니다. Caddy는 도메인 입력만으로 이 과정을 생략하여, 인프라 관리 시간을 줄이고 비즈니스 로직 검증에 집중하게 해줍니다.</li>
+</ul>
+<h3>3-2. 개발 생산성: 압도적으로 간결한 설정</h3>
+<ul>
+<li>
+<p><strong>내용:</strong> <code>Caddyfile</code>은 매우 직관적인 문법을 사용하여 리버스 프록시와 정적 파일 서빙 설정을 단 몇 줄로 끝낼 수 있습니다.</p>
+<ul>
+<li>
+<p>예시 코드</p>
+<pre><code class="language-bash">
+example_domain.com {
+	encode
+
+	# Backend API
+	handle /api/* {
+		reverse_proxy 127.0.0.1:8080
+	}
+
+	# WebSocket (예: /ws)
+	handle /ws/* {
+		reverse_proxy 127.0.0.1:8080
+	}
+
+	# Frontend (SPA)
+	handle {
+		root * /srv/frontend
+		try_files {path} /index.html
+		file_server
+	}
+}
+</code></pre>
+</li>
+</ul>
+</li>
+<li>
+<p><strong>이유:</strong> 초기 서비스 특성상 인프라 구조가 자주 변경될 수 있습니다. Caddy의 낮은 설정 복잡도는 설정 오류로 인한 장애 리스크를 줄여줍니다.</p>
+</li>
+</ul>
+<h3>3-3. 실시간 통신 최적화: WebSocket 자동 지원</h3>
+<ul>
+<li><strong>내용:</strong> 우리 서비스의 핵심 기능인 <strong>채팅(WebSocket)</strong> 환경에서 추가 설정 없이 프로토콜 업그레이드를 지원합니다.</li>
+<li><strong>이유:</strong> Nginx처럼 별도의 Proxy Header 설정을 관리할 필요가 없어, 실시간 기능 구현 시 발생할 수 있는 연결 트러블슈팅 시간을 단축합니다.</li>
+</ul>
+<h3>3-4. 단일 인스턴스 환경에서의 리소스 효율성</h3>
+<ul>
+<li><strong>내용:</strong> Caddy의 유휴 메모리 점유율은 약 15~30MB로, Nginx(2~5MB)보다 높지만 전체 가용 리소스 대비 미미한 수준입니다.</li>
+<li><strong>이유:</strong> 선정된 인스턴스 스펙인 RAM 4GB 기준으로, 현재 여유 메모리가 2.5GB입니다. 따라서 웹 서버 간의 수십 MB 차이는 전체 시스템 생존에 영향을 주지 않습니다. 오히려 Go 언어 기반의 메모리 안전성(Memory Safety)을 얻어, C언어 기반 서버(Nginx, Apache)에서 발생할 수 있는 버퍼 오버플로우 등 메모리 취약점으로부터 상대적으로 안전함을 보장함으로써, 단일 인스턴스 환경의 전반적인 보안 안정성을 높일 수 있습니다.</li>
+</ul>
+<h3>3-5. 성능의 충분성 (Performance Sufficiency)</h3>
+<ul>
+<li>
+<p>내용</p>
+<p>Caddy는 AWS c5.xlarge(4 vCPU) 환경에서 다음과 같은 성능을 보였습니다:</p>
+
+지표 | 수치 | 측정 조건
+-- | -- | --
+Synthetic 요청 처리량 | 약 34,000 RPS | 200 동시접속, 30초간 1,025,549건
+정적 파일(4.5KB) 처리량 | 약 27,000 RPS | 200 동시접속, 30초간 920,272건
+에러율 | 0% | 500 동시접속까지 모든 테스트 유형
+
+
+<h3><strong>Caddy: 초기 MVP를 위한 최적의 선택 (최종 선정)</strong></h3>
+<ul>
+<li><strong>압도적인 운영 편의성</strong>
+<ul>
+<li>SSL 인증서 발급부터 갱신까지 완전히 자동화되어 인프라 관리 리소스를 0에 가깝게 줄임.</li>
+<li>리버스 프록시 설정 시 WebSocket을 자동으로 감지하여 업그레이드하므로 채팅 기능 구현 시 설정 실수를 원천 차단함.</li>
+</ul>
+</li>
+<li><strong>충분한 성능과 자원 효율</strong>
+<ul>
+<li>Nginx 대비 메모리 점유율이 높으나, 4GB RAM(여유 2.5GB) 환경에서 30MB 수준의 점유율은 전체 시스템에 미치는 영향이 미미함.</li>
+<li>초당 수만 건(RPS)의 처리 능력은 MVP 단계의 예상 트래픽을 처리하기에 이미 차고 넘치는 수준임.</li>
+</ul>
+</li>
+<li><strong>현대적인 보안 및 프로토콜</strong>
+<ul>
+<li>Go 언어의 메모리 안전성을 기반으로 보안 취약점 리스크를 낮춤.</li>
+<li>HTTP/3를 기본 지원하여 모바일 환경의 채팅 연결 안정성을 확보함.</li>
+</ul>
+</li>
+</ul>
+<h3><strong>Nginx: 강력하지만 초기 공수가 발생하는 차선책</strong></h3>
+<ul>
+<li><strong>최고의 성능과 효율성</strong>
+<ul>
+<li>리소스 소모가 가장 적고 대규모 트래픽 처리에 검증된 업계 표준 서버임.</li>
+</ul>
+</li>
+<li><strong>선정 제외 이유</strong>
+<ul>
+<li>Nginx의 압도적 성능 우위는 수십만 명 이상의 동시 접속자가 발생하는 환경에서만 유의미한 차이를 보임.</li>
+<li>초기 단계에서 SSL 수동 관리 및 WebSocket 프록시 헤더 설정 등 Caddy 대비 추가적인 운영 공수가 발생하여 빠른 검증이라는 목표에 부적합함.</li>
+</ul>
+</li>
+</ul>
+<h3><strong>Apache HTTP Server: 개선되었으나 여전히 무거운 대안</strong></h3>
+<ul>
+<li><strong>Event MPM의 도입</strong>
+<ul>
+<li>2.4 버전 이후 Event MPM을 통해 과거의 '연결당 스레드 점유' 문제를 해결하고 동시 접속 처리 능력을 비약적으로 향상함.</li>
+</ul>
+</li>
+<li><strong>선정 제외 이유</strong>
+<ul>
+<li><strong>구조적 한계:</strong> Event MPM 도입으로 동시 접속 처리 능력이 개선되었으나, 실제 요청 처리 단위가 여전히 <strong>OS 스레드 기반</strong>으로 동작함.</li>
+<li><strong>리소스 효율 저하:</strong> 고동시성(High Concurrency) 환경에서 완전 비동기 방식인 Nginx나 <strong>경량 고루틴 아키텍처를 사용하는 Caddy</strong> 대비 메모리 점유율과 CPU 오버헤드가 상대적으로 높음.</li>
+<li><strong>운영 복잡성:</strong> 리버스 프록시 및 현대적 프로토콜(HTTP/3 등) 대응을 위한 설정이 방대하며, 단일 인스턴스 내 다중 서비스 운영 환경에서 관리 포인트가 늘어남.</li>
+</ul>
+</li>
+</ul>
+<h3><strong>h2o: 성능 특화형 신흥 서버</strong></h3>
+<ul>
+<li><strong>기술적 장점</strong>
+<ul>
+<li>지연 시간(Latency) 최소화와 차세대 프로토콜 처리에 최적화된 설계를 가짐.</li>
+</ul>
+</li>
+<li><strong>선정 제외 이유</strong>
+<ul>
+<li>YAML 기반 설정과 mruby 활용 등 러닝 커브가 매우 높고 국내외 레퍼런스가 부족함.</li>
+<li>운영 중 예기치 못한 이슈 발생 시 빠른 대응이 핵심인 초기 서비스 단계에서 채택하기에는 리스크가 큼.</li>
+</ul>
+</li>
+</ul>
+<hr>
+<h2>5. 향후 계획</h2>
+<ol>
+<li><strong>Caddyfile 작성:</strong> FE(정적 서빙), BE(API), Chat(WS) 경로를 통합한 설정 파일 구축.</li>
+<li><strong>모니터링:</strong> 단일 인스턴스 내 메모리 사용량을 모니터링하여 DB, Spring Boot와 리소스 간섭 여부 확인.</li>
+<li><strong>확장 전략:</strong> 시장 반응 조사 후 트래픽 증가 시, L7 로드밸런서로서의 역할을 확장하거나 Nginx로의 전환 검토.</li>
+</ol>
+<!-- notionvc: 1a09b3ce-0d85-4acd-b026-8d481ab67947 -->
+
+
+
+
+---
 
 ## 현행 배포 방식의 특징
 
