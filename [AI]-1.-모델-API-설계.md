@@ -1,3 +1,6 @@
+# 피드백용 
+- [NOTION](https://www.notion.so/1-API-2e14457255fc80bc8755de7444ffe76e?source=copy_link)
+
 # 목차
 - [1. 설계 배경 및 목적](#설계-배경-및-목적)
 - [2. API 명세](#API-명세)
@@ -19,6 +22,7 @@ AI 모델을 독립된 API로 격리함으로써, 서비스 로직의 복잡도�
 <ul>
 <li>추적 가능성 확보를 위해 모든 응답에 <code>request_id</code>, 모든 결과에 <code>model_version</code>, <code>prompt_version</code>, <code>rag_corpus_version</code> 포함</li>
 </ul>
+<br/>
 
 필드명 | 타입 | 설명
 -- | -- | --
@@ -331,4 +335,3 @@ GET | /aimento/sessions/{aimento_session_id} | 세션 상태 조회 | Agent
 </ul>
 </li>
 </ol>
-<!-- notionvc: 09f036ee-6ad4-454a-8fed-e50ecab024f0 -->
