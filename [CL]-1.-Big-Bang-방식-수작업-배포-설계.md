@@ -337,7 +337,7 @@ DAU | 20,000~100,000명 | 30~40명
 </ul>
 </li>
 </ul>
-<h3><strong>h2o: 성능 특화형 신흥 서버</strong></h3>
+<h3><strong>h2o: 성능 특화형 서버</strong></h3>
 <ul>
 <li><strong>기술적 장점</strong>
 <ul>
