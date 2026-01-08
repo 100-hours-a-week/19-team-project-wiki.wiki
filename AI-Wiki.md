@@ -28,7 +28,8 @@
 <br />
 
 ## 설계 문서
-- [모델 API 설계](#모델-API-설계)
+- [text](url)
+- [모델 API 설계](http://github.com/100-hours-a-week/19-team-project-wiki/wiki/%5BAI%5D-1.-%EB%AA%A8%EB%8D%B8-API-%EC%84%A4%EA%B3%84)
 - [모델 추론 성능 최적화](#모델-추론-성능-최적화)
 - [서비스 아키텍처 모듈화](#서비스-아키텍처-모듈화)
 
