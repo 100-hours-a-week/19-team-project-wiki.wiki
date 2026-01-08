@@ -53,6 +53,6 @@
         </summary>
         <ul>
             <li><a href="https://github.com/100-hours-a-week/19-team-project-wiki/wiki/PL%E2%80%90Meeting%E2%80%90Template">PL Meeting template</a></li>
-            <li><a href="https://github.com/orgs/100-hours-a-week/projects/300/views/1?pane=issue&itemId=147904519&issue=100-hours-a-week%7C19-team-project-wiki%7C29">[CLOUD]설계 1주차</a></li>
+            <li><a href="https://github.com/orgs/100-hours-a-week/projects/300/views/1?pane=issue&itemId=147904519&issue=100-hours-a-week%7C19-team-project-wiki%7C29">[CLOUD] 설계 1주차</a></li>
         </ul>
     </details>
