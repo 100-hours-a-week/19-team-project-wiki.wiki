@@ -122,9 +122,10 @@ deploy |
 
 <br />
 
+## ERD 테이블 정의서 및 테이블 개요, 설계 포인트
 > [ERD 테이블 정의서 노션](https://alike-mollusk-f99.notion.site/V3-Database-2e04457255fc80728311c35d9f575d37?source=copy_link)
 
-## ERD 테이블 정의서
+
 
 
 
