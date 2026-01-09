@@ -549,24 +549,6 @@ WHERE id = ?;
 1. 애플리케이션 레벨 암호화(AES-256)
 2. PostgreSQL의 `pgcrypto` 확장 활용
 
-#### 5.4.3 감사 로그
-
-**요구사항**: 관리자의 모든 행위를 추적해야 합니다.
-
-**대응 방안**:
-1. `admin_audit_logs` 테이블 추가
-   ```sql
-   CREATE TABLE admin_audit_logs (
-     id BIGSERIAL PRIMARY KEY,
-     admin_id BIGINT REFERENCES users(id),
-     action VARCHAR(50), -- INQUIRY_ANSWER, USER_BAN 등
-     target_table VARCHAR(50),
-     target_id BIGINT,
-     details JSONB,
-     created_at TIMESTAMP
-   );
-   ```
-2. 트리거 또는 애플리케이션 레벨에서 로그 자동 기록
 
 ---
 
