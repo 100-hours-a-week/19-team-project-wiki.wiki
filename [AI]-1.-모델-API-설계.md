@@ -1,5 +1,7 @@
 # 피드백용 
 - [NOTION](https://www.notion.so/1-API-2e14457255fc80bc8755de7444ffe76e?source=copy_link)
+# 구글 시트 전체 api 정리
+- [API](https://docs.google.com/spreadsheets/d/1wqeQeAiCXdFsmxhsf5g3AYE5lLQUMGxTO2fnzRdtB8k/edit?usp=sharing)
 
 # 목차
 - [1. 설계 배경 및 목적](#설계-배경-및-목적)
@@ -11,109 +13,183 @@
 ## 목적
 본 서비스는 취업 준비 과정에서 사용자가 자신의 준비 상태를 객관적으로 판단하기 어려운 문제를 해결하기 위해, 이력서·채용 공고·대화 로그를 기반으로 AI 분석 및 추천 기능을 제공하는 서비스이다.
 
-이력서 분석, 추천, 대화형 질의 응답 기능을 각각 독립된 머신러닝 모델 API로 설계하였다. 각 API는 RESTful 인터페이스를 통해 서비스 백엔드와 연계되며, 모델 추론 결과를 명확한 JSON 스키마로 반환한다. AI API는 내부망(Private Subnet)에 위치하며, Core Backend로부터의 요청만 허용한다. 이를 통해 AI 로직과 서비스 로직을 분리하고, v1부터 v3까지 단계적인 기능 확장이 가능한 구조를 구현하였다.
+AI 기능은 연산 비용이 크고(LLM/VLM/OCR), 외부 의존성으로 인해 지연/실패 가능성이 있으며, 모델·프롬프트·코퍼스가 자주 변경된다. 이러한 특성이 Core 도메인(회원/채팅/리포트 상태관리)과 강하게 결합되면 배포 단위가 커지고 장애 영향 범위가 확대된다. 따라서, 이력서 분석, 추천, 대화형 질의 응답 기능을 각각 독립된 머신러닝 모델 API로 설계하였다. 
 
-AI 모델을 독립된 API로 격리함으로써, 서비스 로직의 복잡도를 낮추고 모델 업데이트 시 전체 시스템의 가동 중단 없이 개별적인 배포 및 확장이 가능한 구조를 확보하였다.
+각 API는 RESTful 인터페이스를 통해 서비스 백엔드와 연계되며, 모델 추론 결과를 명확한 JSON 스키마로 반환한다. AI API는 내부망(Private Subnet)에 위치하며, Core Backend로부터의 요청만 허용한다. 이를 통해 AI 로직과 서비스 로직을 분리하고, v1부터 v3까지 단계적인 기능 확장이 가능한 구조를 구현하였다.
+
 <br />
-## 공통 입력 스키마 구조
+<h2>형태</h2>
+<ul>
+<li>RESTful JSON API</li>
+<li>비동기 Job 방식(폴링 기반)
+<ul>
+<li>AI 작업은 수 초~수십 초까지 지연될 수 있으므로 동기 응답을 피하고 job_id 기반으로 상태 조회</li>
+<li>클라이언트는 Core Backend만 호출하고, Core Backend가 AI API를 내부 호출</li>
+</ul>
+</li>
+<li>보안/비용 통제
+<ul>
+<li>AI API는 Private Subnet에 위치, Core Backend만 호출 가능(클라이언트 직접 호출 최소화)</li>
+</ul>
+</li>
+<li>저장소
+<ul>
+<li>Postgres + pgvector 단일 DB로 문서/세션/임베딩을 함께 관리 (MVP 단순화)</li>
+<li>파일은 Object Storage(S3 등)에 저장</li>
+</ul>
+</li>
+<li>어뷰징 방지
+<ul>
+<li>문서 유형 판별(이력서 여부) + 해시(sha256) 기반 중복 차단 + Rate limit</li>
+</ul>
+</li>
+<li>추적/재현성
+<ul>
+<li>모든 응답에 <code>request_id</code></li>
+<li>모델 산출물이 포함된 응답에는 <code>meta.model_version</code>, <code>meta.prompt_version</code>, <code>meta.rag_corpus_version</code> 포함</li>
+</ul>
+</li>
+</ul>
+<h2>기능</h2>
+<ol>
+<li><strong>Doc AI Service</strong>
+<ul>
+<li>이력서 입력 처리와 검증을 담당하는 AI 서비스</li>
+<li>이력서인지 판별, 어뷰징 방지, PDF 파싱 기반 추출, 자동 폼 채우기</li>
+</ul>
+</li>
+<li><strong>Agent(RAG) Service</strong>
+<ul>
+<li>구직자의 질문에 대응하는 대화형 AI 에이전트</li>
+<li>RAG 기반 질의응답, 멀티턴 대화 관리, 의도 기반 분기 처리</li>
+</ul>
+</li>
+<li><strong>Recommendation Service</strong>
+<ul>
+<li>구직자의 정보와 현직자 프로필을 비교하여 적합도가 높은 현직자 리스트를 추천하는 AI 서비스</li>
+<li>유저-현직자 매칭 추천 리스트(벡터 유사도, 룰/스코어, Top-K 추천 리스트 생성)</li>
+</ul>
+</li>
+<li><strong>Repo</strong>
+<ul>
+<li>대화 및 입력 데이터를 종합하여 리포트를 생성하는 분석 AI 서비스</li>
+<li>채팅완료시 리포트 생성</li>
+</ul>
+</li>
+</ol>
+<h1>1. 공통 스키마(추적/재현성)</h1>
 <ul>
 <li>
 <p>공통 입력 스키마 구조</p>
 <ul>
 <li>추적 가능성 확보를 위해 모든 응답에 <code>request_id</code>, 모든 결과에 <code>model_version</code>, <code>prompt_version</code>, <code>rag_corpus_version</code> 포함</li>
 </ul>
-<br/>
 
 필드명 | 타입 | 설명
 -- | -- | --
 request_id | string | 요청 추적을 위한 고유 ID
 user_id | integer | null
-model_version | string | model 버전 (기본값: 모델 이름_v1)
+model_version |   |  
 api_version | string | API 버전 (기본값: v1)
 timestamp | datetime | 요청 시각
 inputs | object | 기능별 입력 데이터
 options | object | 모델 옵션 (temperature, top_k 등)
 
-<br />
+
 </li>
 <li>
 <p>공통 응답 스키마</p>
 <ul>
 <li>모든 AI API의 응답에는 요청 추적을 위한 request_id와, 모델 재현성을 확보하기 위한 모델/프롬프트/RAG 버전 정보가 포함된다.</li>
 </ul>
-</li>
-</ul>
-<pre><code class="language-json">
-{
-  "request_id": "uuid",
-  "job_id": "async-job-id",
-  "status": "success",
-  "result": {
-    "output": { ... },
-    "meta": {
-      "model_version": "resume-clf-v1.0",
-      "prompt_version": "agent-reco-v2.1",
-      "rag_corpus_version": "mentor-corpus-2026-01"
+<pre><code class="language-json">{
+  &quot;request_id&quot;: &quot;uuid&quot;,
+  &quot;job_id&quot;: &quot;async-job-id&quot;,
+  &quot;status&quot;: &quot;success&quot;,
+  &quot;result&quot;: {
+    &quot;output&quot;: { ... },
+    &quot;meta&quot;: {
+      &quot;model_version&quot;: &quot;resume-clf-v1.0&quot;,
+      &quot;prompt_version&quot;: &quot;agent-reco-v2.1&quot;,
+      &quot;rag_corpus_version&quot;: &quot;mentor-corpus-2026-01&quot;
     }
   }
 }
 </code></pre>
+</li>
+</ul>
+<h1>2. 시스템 구조 및 연동</h1>
+<h2>구조</h2>
+<ul>
+<li><strong>FE → Core Backend → AI API(내부망)</strong> 단일 진입점 유지</li>
+<li>AI API는 요청을 검증한 뒤, <strong>비동기 작업을 메시지큐에 enqueue</strong>하고 <code>job_id</code>를 반환</li>
+<li>Worker는 큐를 소비해 LLM/VLM/OCR 등을 호출하고 결과를 저장한 뒤 <strong>job status를 업데이트</strong></li>
+<li>FE는 <strong>Core Backend를 통해 job 상태를 폴링</strong>하여 완료 시 결과를 조회</li>
+</ul>
+<img width="773" height="159" alt="image" src="https://github.com/user-attachments/assets/dbb83457-bb99-48af-9917-bdfdc39fdd27" />
 
-## 기능
-
-1. **Doc AI Service**
-    - 이력서 입력 처리와 검증을 담당하는 AI 서비스
-    - 이력서인지 판별, 어뷰징 방지, PDF 파싱 기반 추출, 자동 폼 채우기
-2. **Agent(RAG) Service**
-    - 구직자의 질문에 대응하는 대화형 AI 에이전트
-    - RAG 기반 질의응답, 멀티턴 대화 관리, 의도 기반 분기 처리
-3. **Recommendation Service**
-    - 구직자의 정보와 현직자 프로필을 비교하여 적합도가 높은 현직자 리스트를 추천하는 AI 서비스
-    - 유저-현직자 매칭 추천 리스트(벡터 유사도, 룰/스코어, Top-K 추천 리스트 생성)
-4. **Repo**
-    - 대화 및 입력 데이터를 종합하여 리포트를 생성하는 분석 AI 서비스
-    - 채팅완료시 리포트 생성
-## 구조
-<img width="706" height="318" alt="image" src="https://github.com/user-attachments/assets/121f02c5-8fc1-4651-84db-f1e97b614a07" />
-
-## 흐름도 
-<img width="693" height="334" alt="image" src="https://github.com/user-attachments/assets/8c3704dc-a71a-441b-a8a2-cc2d2b386f8b" />
+<ul>
+<li>request_id: 단일 API 요청 단위의 추적 ID (로그/모니터링용)</li>
+<li>job_id: 비동기 추론 작업 단위의 ID (상태 조회/재시도/결과 조회용)</li>
+</ul>
+<img width="833" height="379" alt="image" src="https://github.com/user-attachments/assets/188c89c6-0be4-4df6-bfd0-c524d05f949b" />
 
 
-# API 명세
-## 1. 공통 오류 포맷 
-**Status 코드**
-
-- 200/201 성공
-- 400 잘못된 JSON/필수값 누락
-- 401 인증 실패
-- 403 권한 없음
-- 404 리소스 없음
-- 409 중복 요청(Idempotency-Key)
-- 413 파일 크기 초과
-- 415 지원하지 않는 파일 형식
-- 422 의미 검증 실패(이력서 아님/텍스트 부족)
-- 429 Rate limit 초과 시 응답
-- 500/503 내부 오류/과부하
-- 504 비동기 큐 전송 실패시
-
-### **공통 에러 응답**
-
-```json
-{
-	"error":{
-		"code":"INVALID_ARGUMENT",
-		"message":"file_type must be PDF",
-		"details":[{
-			"field":"file_type",
-			"reason":"unsupported"
+# 3. 인증/권한
+<ul>
+<li>헤더: <code>Authorization: Bearer &lt;JWT&gt;</code></li>
+<li>Scope 예시
+<ul>
+<li><code>doc:write</code>, <code>doc:read</code></li>
+<li><code>agent:chat</code></li>
+<li><code>reco:read</code></li>
+<li><code>train:consent</code>, <code>train:write</code>, <code>train:read</code> (관리자/본인 동의 기반)</li>
+</ul>
+</li>
+</ul>
+<h2>3-1. 상태 코드 규칙</h2>
+<p><strong>Status 코드</strong></p>
+<ul>
+<li>200/201 성공</li>
+<li>400 잘못된 JSON/필수값 누락</li>
+<li>401 인증 실패</li>
+<li>403 권한 없음</li>
+<li>404 리소스 없음</li>
+<li>409 중복 요청(Idempotency-Key)</li>
+<li>413 파일 크기 초과</li>
+<li>415 지원하지 않는 파일 형식</li>
+<li>422 의미 검증 실패(이력서 아님/텍스트 부족)</li>
+<li>429 Rate limit 초과 시 응답</li>
+<li>500/503 내부 오류/과부하</li>
+<li>504 비동기 큐 전송 실패시</li>
+</ul>
+<p><strong>공통 에러 응답</strong></p>
+<pre><code class="language-json">{
+	&quot;error&quot;:{
+		&quot;code&quot;:&quot;INVALID_ARGUMENT&quot;,
+		&quot;message&quot;:&quot;file_type must be PDF&quot;,
+		&quot;details&quot;:[{
+			&quot;field&quot;:&quot;file_type&quot;,
+			&quot;reason&quot;:&quot;unsupported&quot;
 		}],
-		"request_id":"req_01J..."
+		&quot;request_id&quot;:&quot;req_01J...&quot;
 	}
 }
-```
+</code></pre>
+<p>비동기 작업</p>
+<pre><code class="language-json">{
+  &quot;job_id&quot;: &quot;job_123&quot;,
+  &quot;type&quot;: &quot;REPORT_GENERATE&quot;,
+  &quot;status&quot;: &quot;RUNNING&quot;,
+  &quot;progress&quot;: 35,
+  &quot;result&quot;: null,
+  &quot;error&quot;: null,
+  &quot;created_at&quot;: &quot;2026-01-06T15:00:00+09:00&quot;,
+  &quot;updated_at&quot;: &quot;2026-01-06T15:01:12+09:00&quot;
+}
+</code></pre>
 
-## 2. API 설계 
+# 4. API 설계
 
 Method | Endpoint | 기능 | 비고
 -- | -- | -- | --
