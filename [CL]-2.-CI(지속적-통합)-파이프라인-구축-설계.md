@@ -176,9 +176,9 @@ Step 6: CI 결과 알림
 - **Discord Webhook**: 빌드 성공/실패 여부를 전용 채널에 즉시 전송하여 모든 팀원이 배포 상태를 인지하게 합니다.
 - **PR Automated Comment**: 테스트 결과 요약 및 정적 분석 리포트를 Pull Request 코멘트로 자동 게시하여 코드 리뷰의 효율을 극대화합니다.
 
-# 6. 스크립트
+## 5-3. 스크립트
 
-## 1. 백엔드 CI 워크플로우 (Spring Boot + Gradle)
+### 1. 백엔드 CI 워크플로우 (Spring Boot + Gradle)
 
 파일 경로: `.github/workflows/backend-ci.yml`
 
@@ -242,7 +242,7 @@ jobs:
 
 ---
 
-## 2. 프론트엔드 CI 워크플로우 (React / Next.js)
+### 2. 프론트엔드 CI 워크플로우 (React / Next.js)
 
 파일 경로: `.github/workflows/frontend-ci.yml`
 
@@ -305,7 +305,7 @@ jobs:
 ```
 
 ---
-## CI 흐름도
+## 5-4. CI 흐름도
 
 ```mermaid
 flowchart TD
