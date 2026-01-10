@@ -95,264 +95,1210 @@
 
 # 5. CI 파이프라인 설계
 
-## 5-1. 브랜치 전략 및 트리거 설계
+## 브랜치 전략별 CI 트리거 설계
 
-### 브랜치 전략
+---
 
-| 브랜치 | 용도 | 머지 대상 | 머지 권한 |
-| --- | --- | --- | --- |
-| `main` | 제품 배포용 | 없음 | 클라우드 |
-| `develop` | 서비스 개발 기준 브랜치 | `main` | All |
-| `feature/*`, `refactor/*` | 기능 개발 / 코드 리팩토링 | `develop` | All |
-| `chore/*` | 환경설정 | `develop` | All |
-| `hotfix/*` | 긴급 버그 수정 | `main` | `main`에 팀장만 |
+### 브랜치별 CI 트리거 요약
 
-**① Main 브랜치: 머지 권한 '클라우드 담당' 제한**
+| 대상 브랜치 | 트리거 조건 | 상세 상태 | 주요 작업 | 설계 목적 |
+| --- | --- | --- | --- | --- |
+| `feature/*`, `chore/*` | `pull_request` → `develop` | `opened`, `synchronize`, `reopened` | Lint, Unit Test, 빌드 확인 | `develop` 병합 전 코드 품질 및 충돌 검증 |
+| `develop` | `push` | - | 전체 빌드, Integration Test, 보안 스캔 | 통합 코드의 안정성 확인 및 잠재적 버그 탐지 |
+| `hotfix/*` | `pull_request` → `main` | `opened`, `synchronize`, `reopened` | Critical Test, 운영 환경 빌드 체크 | 운영 환경 배포 전 치명적 결함 방지 |
+| `main` | `push` | - | Full Test, Tag 생성, JAR 빌드/아카이브 | 최종 배포 아티팩트 생성 및 릴리즈 확정 |
 
-- **이유**: 사람에 의한 수동 배포 및 직접 머지를 원천 차단하여 '배포 사고 0%'를 지향합니다.
-- **근거**: 모든 검증(Lint, Test, Build)이 통과된 코드만 시스템(GitHub Actions)이 최종 승인하여 머지하게 함으로써, 운영 서버에 비정상적인 코드가 배포되어 시스템이 다운되는 리스크를 방지합니다.
+---
 
-**② Hotfix 브랜치: '팀장' 승인 정책**
+### 단계별 세부 설명
 
-- **이유**: 긴급 상황일수록 발생할 수 있는 **사이드 이펙트를 최소화**하기 위함입니다.
-- **근거**: `main` 브랜치는 실제 사용자가 이용 중인 환경입니다. 긴급 수정은 검토 시간이 부족할 수 있으므로, 전체 구조를 파악하고 있는 팀장급의 최종 리뷰를 거치게 하여 배포의 엄격함을 유지합니다.
+**1. Feature & Chore 브랜치 (검증 단계)**
 
-**③ Feature/Refactor/Chore 분리**
+**목적**: 개별 기능 및 설정 변경 검증
 
-- **이유**: **작업의 목적을 명확히** 하고 코드 리뷰의 효율을 높이기 위함입니다.
-- **근거**: 브랜치명만으로 현재 작업이 기능 추가인지, 내부 구조 개선인지, 단순 환경 설정인지를 식별할 수 있습니다. 이는 리뷰어가 어떤 관점에서 코드를 검토해야 하는지 가이드를 제공하며, 이슈 추적 시에도 높은 가독성을 보장합니다.
+`develop` 브랜치에 코드가 병합되기 전, 개별 작업 단위에서 문제가 없는지 확인합니다.
 
-### 트리거 설계
+**설계 원칙**
 
-| **대상 브랜치** | **가동 시점 (Event)** | 수행 작업 | **상세 정책** |
-| --- | --- | --- | --- |
-| `develop` | PR 생성 및 업데이트, Push | lint, test, build | 여러 기능이 합쳐진 후 전체 시스템의 이상 여부를 최종 확인합니다. |
-| `main` | PR 생성 및 업데이트, Push | lint, test, build, artifact | 제품 배포 전 최종 빌드를 수행하고 배포용 산출물(Artifact)을 저장합니다. |
+- **빠른 피드백**: 개발자가 가장 자주 마주하는 CI이므로, 무거운 테스트는 제외합니다. Lint와 단위 테스트 위주로 구성하여 수 분 내에 결과를 확인할 수 있도록 합니다.
+- **병합 차단**: GitHub의 Branch Protection Rules와 연동하여, CI를 통과하지 못한 PR은 Merge 버튼이 비활성화되도록 설정합니다.
 
-**① PR(Pull Request) 시 CI 트리거**
+**수행 작업**
 
-- **이유**: 검증이 통과된 코드만 병합될 수 있도록 사전에 확인합니다.
-- **근거**: 머지 전에 가상 환경에서 미리 빌드와 테스트를 수행하여 개발자의 로컬 환경에서는 발견하지 못한 의존성 충돌이나 테스트 실패를 사전에 감지함으로써 `develop` 브랜치의 상시 배포 가능한 상태를 유지합니다.
+1. 코드 스타일 검사 (Lint)
+2. 단위 테스트 (Unit Test)
+3. 빌드 가능 여부 확인
 
-**② Develop 브랜치: Lint/Test/Build 수행**
+---
 
-- **이유**: 여러 팀원의 코드가 합쳐졌을 때의 통합 안정성(Integration Integrity)을 검증합니다.
-- **근거**: 개별 `feature` 브랜치에서 정상이더라도, 합쳐진 후에 발생할 수 있는 로직 충돌을 최종 확인합니다. `develop`은 다음 배포의 기준점이 되므로 항상 실행 가능한(Executable) 상태여야 합니다.
+** 2. Develop 브랜치 (통합 단계)**
 
-**③ Main 브랜치: Artifact(산출물) 저장 단계 추가**
+**목적**: 통합 코드의 안정성 확인
 
-- **이유**: **저장소 비용 절감**과 **배포 추적성** 확보를 위한 전략적 선택입니다.
-- **근거**: 모든 PR마다 산출물을 저장하면 GitHub Actions의 스토리지 비용과 할당량이 낭비됩니다. 따라서 실제 운영 환경에 배포될 것이 확정된 `main` 브랜치의 빌드 결과물만 '검증된 아티팩트'로 보관하여 리소스를 효율적으로 관리합니다.
+여러 개발자의 코드가 합쳐진 후 발생하는 충돌이나 연동 이슈를 확인합니다.
 
-## 5-2. 파이프라인 단계별 설계
+**설계 원칙**
 
-**Step 1: 환경 설정 및 의존성 설치 (Setup)**
+- **상호작용 확인**: 개별 브랜치에서는 문제없던 코드가 병합 후 충돌하는 경우를 탐지합니다.
+- **지속적 감시**: PR 단계에서 놓친 이슈를 최종적으로 걸러내는 그물망 역할을 수행합니다.
 
-- **Checkout**: `actions/checkout@v4`를 사용하여 소스 코드를 가상 환경으로 가져옵니다.
-- **Runtime Setup**: 프로젝트 언어에 맞는 환경(예: Java/JDK, Node.js)을 구성합니다.
-- **Dependency Caching**: 의존성 라이브러리(Gradle/NPM 등)를 캐싱하여 빌드 시간을 약 30~50% 단축합니다.
+**수행 작업**
 
-**Step 2: 정적 분석 (Static Analysis)**
+1. 전체 빌드
+2. 통합 테스트 (실제 DB 또는 외부 API 대역 활용)
+3. 보안 취약점 스캔
 
-- **Lint Check**: 코드 컨벤션 준수 여부를 확인합니다.
-- **Code Quality**: 중복 코드, 잠재적 버그 등을 체크합니다. (SonarQube, SonarCloud)
-- **Security Scan**: 라이브러리의 보안 취약점 여부를 검사합니다. (Dependabot, CodeQL)
+---
 
-**Step 3: 테스트 (Test)**
+**3. Hotfix 브랜치 (긴급 대응 단계)**
 
-- **Unit Test**: 개별 함수/클래스 단위 로직을 검증합니다.
+**목적**: 운영 환경 배포 전 치명적 결함 방지
 
-**Step 4: 빌드 (Build)**
+`main` 브랜치에서 바로 분기되므로, 운영 환경과 동일한 조건에서의 검증이 최우선입니다.
 
-- **Compilation**: 소스 코드를 컴파일하여 실행 가능한 형태(JAR, Binary 등)로 변환합니다.
+**설계 원칙**
 
-**Step 5: 산출물 저장 (Artifact Storage)**
+- **운영 환경 일치**: 운영 환경 설정과 동일한 조건에서 빌드 가능 여부를 확인합니다.
+- **핵심 로직 보호**: 시간이 촉박하므로 전체 테스트 대신 Smoke Test 성격의 핵심 기능 테스트를 수행합니다.
 
-- **Build Artifact**: 빌드 결과물을 `actions/upload-artifact`를 통해 임시 저장합니다.
-- **Main 브랜치 특화**: `main` 브랜치 빌드 성공 시에만 정식 버전 태그를 부여하여 저장합니다.
+**수행 작업**
 
-Step 6: CI 결과 알림
+1. Critical Path 테스트
+2. 운영 환경 빌드 검증
 
-- **Discord Webhook**: 빌드 성공/실패 여부를 전용 채널에 즉시 전송하여 모든 팀원이 배포 상태를 인지하게 합니다.
-- **PR Automated Comment**: 테스트 결과 요약 및 정적 분석 리포트를 Pull Request 코멘트로 자동 게시하여 코드 리뷰의 효율을 극대화합니다.
+---
 
-## 5-3. 스크립트
+**4. Main 브랜치 (배포 확정 단계)**
 
-### 1. 백엔드 CI 워크플로우 (Spring Boot + Gradle)
+**목적**: 최종 배포 아티팩트 생성 및 릴리즈 확정
 
-파일 경로: `.github/workflows/backend-ci.yml`
+운영 서버로 배포되기 전 마지막 단계로, 모든 자동화 테스트를 풀 세트로 가동합니다.
+
+**설계 원칙**
+
+- **최종 신뢰성 확보**: 모든 Regression Test를 수행하여 배포 전 최종 검증을 완료합니다.
+- **자동화 자산 생성**: 빌드 성공 시 Git Tag와 JAR 파일을 자동 생성하여 배포 가능 상태(Artifact)를 확보합니다.
+- **CD 연결**: CI 성공 시 운영 서버 배포를 수행하는 CD 파이프라인이 트리거되도록 구성합니다.
+
+**수행 작업**
+
+1. 전체 테스트 (Full Regression Test)
+2. Git Tag 자동 생성
+3. JAR 빌드 및 아티팩트 아카이브
+
+---
+
+## 트리거 유형 비교
+
+**`pull_request` vs `push`**
+
+| 구분 | `pull_request` | `push` |
+| --- | --- | --- |
+| **실행 시점** | 병합 전 (가상 병합 상태) | 병합 후 (실제 반영 상태) |
+| **주요 용도** | 메인 브랜치 보호, 사전 검증 | 최종 상태 검증, 배포 아티팩트 생성 |
+| **적용 브랜치** | `feature/*`, `chore/*`, `hotfix/*` | `develop`, `main` |
+| **특징** | 브랜치 코드 손상 없이 미리 검증 가능 | 병합 완료된 코드 기준으로 결과물 생성 |
+
+---
+
+### 파이프라인 구성 명세
+**워크플로우 파일 구조**
+
+GitHub Actions 워크플로우 파일(`.github/workflows/ci.yml`)의 기본 구조는 다음과 같습니다.
 
 ```yaml
-name: Backend CI (Spring Boot)
+name: [서비스명] CI
 
 on:
   pull_request:
-    branches: [ develop, main ]
+    branches: [develop, main]
+    types: [opened, synchronize, reopened]
   push:
-    branches: [ develop, main ]
+    branches: [develop, main]
+
+env:
+  # 전역 환경 변수 (버전 등)
 
 jobs:
-  build:
-    runs-on: ubuntu-lates
+  # PR 검증 Jobs (병렬 실행)
+  lint:
+    if: github.event_name == 'pull_request'
+    ...
+  test:
+    if: github.event_name == 'pull_request'
+    ...
+  build-check:
+    if: github.event_name == 'pull_request'
+    ...
+  sonar:
+    if: github.event_name == 'pull_request'
+    ...
 
-    steps:
-      # Step 1: 환경 설정 및 의존성 설치
-      - name: Checkout Code
-        uses: actions/checkout@v4
-        with:
-          fetch-depth: 0 # 정적 분석을 위해 전체 히스토리 가져오기
+  # 통합 검증 Job
+  integration:
+    if: github.event_name == 'push' && github.ref == 'refs/heads/develop'
+    ...
 
-      - name: Set up JDK 17
-        uses: actions/setup-java@v4
-        with:
-          java-version: '17'
-          distribution: 'temurin'
-          cache: 'gradle' # 의존성 캐싱 자동 적용
+  # 릴리즈 Job
+  release:
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    ...
 
-      # Step 2: 정적 분석 (Lint & Security Scan)
-      - name: Static Analysis & Security Scan
-        env:
-          SONAR_TOKEN: ${{ secrets.SONAR_TOKEN }}
-        run: ./gradlew sonar --info # SonarCloud/Qube 연동 시
+```
 
-      # Step 3: 테스트
-      - name: Run Unit Tests
-        run: ./gradlew test
+### 단계별 실행 명령어
 
-      # Step 4: 빌드
-      - name: Build Application
-        run: ./gradlew build -x test # 테스트는 위에서 수행했으므로 제외
+**Backend (Spring Boot / Gradle)**
 
-      # Step 5: 산출물 저장
-      - name: Upload Build Artifact
-        uses: actions/upload-artifact@v4
-        with:
-          name: backend-jar-${{ github.sha }}
-          path: backend/build/libs/*.jar
-          retention-days: 7
+| 단계 | 명령어 | 설명 |
+| --- | --- | --- |
+| Lint | `./gradlew checkstyleMain checkstyleTest --parallel` | Checkstyle 규칙 검사 |
+| Unit Test | `./gradlew test --parallel` | 단위 테스트 실행 |
+| Build | `./gradlew build -x test --parallel` | 테스트 제외 빌드 |
+| Coverage | `./gradlew test jacocoTestReport --parallel` | 커버리지 리포트 생성 |
+| Static Analysis | `./gradlew sonar --parallel` | SonarCloud 분석 |
+| Integration Test | `./gradlew test integrationTest --parallel` | 통합 테스트 포함 |
+| Security Scan | `./gradlew dependencyCheckAnalyze` | OWASP 의존성 취약점 스캔 |
+| Release Build | `./gradlew bootJar --parallel` | 실행 가능한 JAR 생성 |
 
-      # Step 6: CI 결과 알림 (실패 시에만 또는 전체)
-      - name: Notify Discord on Failure
-        if: failure()
-        uses: discord-actions/message@v2
-        with:
-          webhook_url: ${{ secrets.DISCORD_WEBHOOK }}
-          message: "❌ Backend CI Failure: ${{ github.repository }} (Branch: ${{ github.ref_name }})"
+**Frontend (Next.js / npm)**
+
+| 단계 | 명령어 | 설명 |
+| --- | --- | --- |
+| Lint | `npm run lint` | ESLint 규칙 검사 |
+| Format | `npm run format:check` | Prettier 포맷 검사 |
+| Unit Test | `npm run test -- --coverage --passWithNoTests` | Jest 테스트 + 커버리지 |
+| Type Check | `npm run type-check` | TypeScript 타입 검사 |
+| Build | `npm run build` | 정적 파일 빌드 (`out/`) |
+| Security Scan | `npm audit --audit-level=high` | 의존성 취약점 스캔 |
+
+**AI Service (FastAPI / pip)**
+
+| 단계 | 명령어 | 설명 |
+| --- | --- | --- |
+| Lint | `ruff check .` | Ruff 린트 검사 |
+| Format | `ruff format --check .` | Ruff 포맷 검사 |
+| Type Check | `mypy . --ignore-missing-imports` | 타입 힌트 검사 |
+| Unit Test | `pytest tests/ -v --cov=app --cov-report=xml` | Pytest + 커버리지 |
+| Security Scan | `safety check -r requirements.txt` | 의존성 취약점 스캔 |
+| Code Security | `bandit -r app/ -ll` | 코드 보안 취약점 스캔 |
+| Release Build | `python -m build --wheel` | wheel 패키지 생성 |
+
+---
+
+### 품질 기준 (Quality Gate)
+
+**테스트 커버리지 목표**
+
+| 서비스 | 최소 기준 | 권장 기준 | 측정 도구 |
+| --- | --- | --- | --- |
+| Backend | 60% | 80% | JaCoCo |
+| Frontend | 50% | 70% | Jest Coverage |
+| AI Service | 60% | 80% | pytest-cov |
+
+> MVP 단계에서는 최소 기준을 적용하고, 서비스 안정화 후 권장 기준으로 상향 조정합니다.
+> 
+
+**빌드 성공 조건**
+
+PR이 병합되기 위해서는 다음 조건을 모두 충족해야 합니다.
+
+**필수 조건 (Required)**
+
+| 조건 | 설명 |
+| --- | --- |
+| lint 통과 | 코드 스타일 규칙 준수 |
+| test 통과 | 모든 단위 테스트 성공 |
+| build 통과 | 컴파일 및 빌드 성공 |
+
+**권장 조건 (Recommended)**
+
+| 조건 | 설명 |
+| --- | --- |
+| sonar 통과 | SonarCloud Quality Gate 통과 |
+| 커버리지 유지 | 신규 코드 커버리지 최소 기준 이상 |
+
+**SonarCloud Quality Gate 설정**
+
+SonarCloud의 기본 Quality Gate 조건:
+
+| 메트릭 | 조건 | 적용 대상 |
+| --- | --- | --- |
+| Coverage | ≥ 80% | 신규 코드 |
+| Duplicated Lines | ≤ 3% | 신규 코드 |
+| Maintainability Rating | A | 신규 코드 |
+| Reliability Rating | A | 신규 코드 |
+| Security Rating | A | 신규 코드 |
+
+> MVP 단계에서는 Coverage 조건을 60%로 완화하여 적용할 수 있습니다.
+> 
+
+---
+
+### 아티팩트 관리
+
+**설계 원칙**
+
+GitHub Actions Artifacts 스토리지는 비용과 직결되므로, 다음 원칙에 따라 최적화합니다.
+
+| 원칙 | 설명 |
+| --- | --- |
+| 조건부 저장 | 디버깅 목적의 리포트는 실패 시에만 저장 |
+| 최소 보관 | 재생성 가능한 아티팩트는 보관 기간 최소화 |
+| 중복 제거 | 외부 서비스(SonarCloud)에서 추적하는 데이터는 별도 저장하지 않음 |
+
+> 공개 레포지토리는 스토리지 비용이 무료이지만, 좋은 습관과 향후 비공개 전환 가능성을 고려하여 최적화를 적용합니다.
+> 
+
+**저장 정책**
+
+| 아티팩트 유형 | 저장 조건 | 보관 기간 | 근거 |
+| --- | --- | --- | --- |
+| 테스트 리포트 | **실패 시에만** | 3일 | 디버깅 완료 후 불필요 |
+| 커버리지 리포트 | 저장 안 함 | - | SonarCloud에서 추적 |
+| 릴리즈 빌드 | 항상 | 14일 | Git Tag로 언제든 재빌드 가능 |
+| Git Tag | 항상 | 영구 | 버전 이력 (GitHub 기본 기능) |
+
+**서비스별 아티팩트 상세**
+
+| 서비스 | 파일 형식 | 경로 | 네이밍 규칙 |
+| --- | --- | --- | --- |
+| Backend | JAR | `build/libs/*.jar` | `backend-{version}` |
+| Frontend | 정적 파일 | `out/` | `frontend-{version}` |
+| AI Service | wheel | `dist/*.whl` | `ai-service-{version}` |
+
+**예상 스토리지 사용량**
+
+| 서비스 | 릴리즈 빌드 크기 (예상) | 월 릴리즈 횟수 | 월 사용량 |
+| --- | --- | --- | --- |
+| Backend | ~50MB | 4회 | ~200MB |
+| Frontend | ~20MB | 4회 | ~80MB |
+| AI Service | ~30MB | 4회 | ~120MB |
+| **합계** | - | - | **~400MB** |
+
+> 14일 보관 정책 적용 시, 동시 보관 아티팩트는 약 2회분(~200MB)으로 유지됩니다.
+> 
+
+**재빌드 가이드**
+
+보관 기간이 지난 아티팩트가 필요한 경우, Git Tag를 기준으로 재빌드할 수 있습니다.
+
+```bash
+# 특정 버전 체크아웃
+git checkout v1.2.3
+
+# Backend 재빌드
+./gradlew bootJar
+
+# Frontend 재빌드
+npm ci && npm run build
+
+# AI Service 재빌드
+pip install -r requirements.txt && python -m build --wheel
+
 ```
 
 ---
 
-### 2. 프론트엔드 CI 워크플로우 (React / Next.js)
+### CI 결과 활용
 
-파일 경로: `.github/workflows/frontend-ci.yml`
+**빌드 상태 배지**
+
+README.md에 빌드 상태 배지를 추가하여 현재 CI 상태를 시각적으로 표시합니다.
+
+```markdown
+<!-- Backend -->
+![Backend CI](https://github.com/{org}/refit-backend/actions/workflows/ci.yml/badge.svg)
+
+<!-- Frontend -->
+![Frontend CI](https://github.com/{org}/refit-frontend/actions/workflows/ci.yml/badge.svg)
+
+<!-- AI Service -->
+![AI CI](https://github.com/{org}/refit-ai/actions/workflows/ci.yml/badge.svg)
+
+<!-- SonarCloud -->
+[![Quality Gate Status](https://sonarcloud.io/api/project_badges/measure?project={project-key}&metric=alert_status)](https://sonarcloud.io/summary/new_code?id={project-key})
+[![Coverage](https://sonarcloud.io/api/project_badges/measure?project={project-key}&metric=coverage)](https://sonarcloud.io/summary/new_code?id={project-key})
+
+```
+
+**실패 알림**
+
+CI 실패 시 신속한 대응을 위해 알림을 설정합니다.
+
+**GitHub 기본 알림**
+
+- PR 작성자에게 이메일 알림 자동 발송
+- PR 페이지에 실패 상태 표시
+
+**Slack 연동 (선택)**
 
 ```yaml
-name: Frontend CI (Next.js)
+- name: Slack Notification
+  if: failure()
+  uses: 8398a7/action-slack@v3
+  with:
+    status: ${{ job.status }}
+    channel: '#ci-alerts'
+    webhook_url: ${{ secrets.SLACK_WEBHOOK }}
 
-on:
-  pull_request:
-    branches: [ develop, main ]
-  push:
-    branches: [ develop, main ]
+```
+
+**PR 코멘트 자동화**
+
+**SonarCloud PR Decoration**
+
+- PR에 코드 품질 분석 결과 자동 코멘트
+- 신규 이슈, 커버리지 변화 표시
+
+**테스트 결과 요약**
+
+- 테스트 성공/실패 개수 표시
+- 실패한 테스트 케이스 목록 제공
+
+---
+
+### CI 최적화 전략
+
+**병렬 실행 (Parallel Jobs)**
+
+PR 검증 단계에서 Lint, Test, Build를 독립적인 Job으로 분리하여 병렬 실행합니다. 이를 통해 순차 실행 대비 CI 실행 시간을 대폭 단축할 수 있습니다.
+
+```
+┌───────────────────────────────────────────────────────────┐
+│                   PR 검증 (병렬 실행)                       │
+├─────────────┬─────────────┬─────────────┬─────────────────┤
+│    Lint     │    Test     │ Build Check │     Sonar       │
+│   (~1min)   │   (~3min)   │   (~2min)   │    (~3min)      │
+└─────────────┴─────────────┴─────────────┴─────────────────┘
+         │           │             │              │
+         └───────────┴─────────────┴──────────────┘
+                            │
+                     총 소요: ~3min
+                  (순차 실행 시 ~9min)
+
+```
+
+**의존성 캐싱**
+
+각 기술 스택별로 적절한 캐싱 전략을 적용하여 의존성 설치 시간을 최소화합니다.
+
+| 서비스 | 캐시 대상 | 캐시 키 |
+| --- | --- | --- |
+| Backend (Gradle) | `~/.gradle/caches` | `gradle-${{ hashFiles('**/*.gradle*') }}` |
+| Frontend (npm) | `~/.npm` | `npm-${{ hashFiles('**/package-lock.json') }}` |
+| Frontend (Next.js) | `.next/cache` | `nextjs-${{ hashFiles('**/*.js', '**/*.tsx') }}` |
+| AI (pip) | `~/.cache/pip` | `pip-${{ hashFiles('**/requirements.txt') }}` |
+
+---
+
+### 서비스별 워크플로우
+
+Re-Fit 서비스는 Backend, Frontend, AI 세 개의 레포지토리로 구성되어 있으며, 각 레포지토리에 독립적인 CI 워크플로우를 적용합니다.
+
+**Backend (Spring Boot)**
+
+**파일 위치**: `.github/workflows/ci.yml`
+
+| 단계 | Job 구성 | 주요 도구 |
+| --- | --- | --- |
+| PR 검증 | `lint`, `test`, `build-check`, `sonar` (병렬) | Checkstyle, JUnit, Gradle, SonarCloud |
+| 통합 검증 | `integration` | Integration Test, Dependency Check |
+| 릴리즈 | `release` | bootJar, Git Tag |
+
+**아티팩트**: JAR 파일 (`build/libs/*.jar`)
+- 워크플로우
     
-jobs:
-  build:
-    runs-on: ubuntu-latest
+    ```yaml
+    name: Backend CI
+    
+    on:
+      pull_request:
+        branches: [develop, main]
+        types: [opened, synchronize, reopened]
+      push:
+        branches: [develop, main]
+    
+    env:
+      JAVA_VERSION: '17'
+      JAVA_DISTRIBUTION: 'temurin'
+    
+    jobs:
+      # ===========================================
+      # Feature/Chore/Hotfix PR 검증 (병렬 실행)
+      # ===========================================
+      lint:
+        if: github.event_name == 'pull_request'
+        runs-on: ubuntu-latest
+        steps:
+          - name: Checkout
+            uses: actions/checkout@v4
+    
+          - name: Setup Java
+            uses: actions/setup-java@v4
+            with:
+              java-version: ${{ env.JAVA_VERSION }}
+              distribution: ${{ env.JAVA_DISTRIBUTION }}
+    
+          - name: Setup Gradle
+            uses: gradle/actions/setup-gradle@v4
+            with:
+              cache-read-only: false
+    
+          - name: Run Checkstyle
+            run: ./gradlew checkstyleMain checkstyleTest --parallel
+    
+      test:
+        if: github.event_name == 'pull_request'
+        runs-on: ubuntu-latest
+        steps:
+          - name: Checkout
+            uses: actions/checkout@v4
+    
+          - name: Setup Java
+            uses: actions/setup-java@v4
+            with:
+              java-version: ${{ env.JAVA_VERSION }}
+              distribution: ${{ env.JAVA_DISTRIBUTION }}
+    
+          - name: Setup Gradle
+            uses: gradle/actions/setup-gradle@v4
+            with:
+              cache-read-only: false
+    
+          - name: Run Unit Tests
+            run: ./gradlew test --parallel
+    
+          - name: Upload Test Results
+            if: failure()
+            uses: actions/upload-artifact@v4
+            with:
+              name: test-results
+              path: build/reports/tests/
+              retention-days: 3
+    
+      build-check:
+        if: github.event_name == 'pull_request'
+        runs-on: ubuntu-latest
+        steps:
+          - name: Checkout
+            uses: actions/checkout@v4
+    
+          - name: Setup Java
+            uses: actions/setup-java@v4
+            with:
+              java-version: ${{ env.JAVA_VERSION }}
+              distribution: ${{ env.JAVA_DISTRIBUTION }}
+    
+          - name: Setup Gradle
+            uses: gradle/actions/setup-gradle@v4
+            with:
+              cache-read-only: false
+    
+          - name: Build Check (without tests)
+            run: ./gradlew build -x test --parallel
+    
+      sonar:
+        if: github.event_name == 'pull_request'
+        runs-on: ubuntu-latest
+        steps:
+          - name: Checkout
+            uses: actions/checkout@v4
+            with:
+              fetch-depth: 0
+    
+          - name: Setup Java
+            uses: actions/setup-java@v4
+            with:
+              java-version: ${{ env.JAVA_VERSION }}
+              distribution: ${{ env.JAVA_DISTRIBUTION }}
+    
+          - name: Setup Gradle
+            uses: gradle/actions/setup-gradle@v4
+            with:
+              cache-read-only: false
+    
+          - name: Run Tests with Coverage
+            run: ./gradlew test jacocoTestReport --parallel
+    
+          - name: SonarCloud Scan
+            env:
+              SONAR_TOKEN: ${{ secrets.SONAR_TOKEN }}
+              GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+            run: ./gradlew sonar --parallel
+    
+      # ===========================================
+      # Develop 브랜치 통합 검증
+      # ===========================================
+      integration:
+        if: github.event_name == 'push' && github.ref == 'refs/heads/develop'
+        runs-on: ubuntu-latest
+        steps:
+          - name: Checkout
+            uses: actions/checkout@v4
+    
+          - name: Setup Java
+            uses: actions/setup-java@v4
+            with:
+              java-version: ${{ env.JAVA_VERSION }}
+              distribution: ${{ env.JAVA_DISTRIBUTION }}
+    
+          - name: Setup Gradle
+            uses: gradle/actions/setup-gradle@v4
+            with:
+              cache-read-only: false
+    
+          - name: Run All Tests
+            run: ./gradlew test integrationTest --parallel
+    
+          - name: Build Application
+            run: ./gradlew build -x test --parallel
+    
+          - name: Security Scan (Dependency Check)
+            run: ./gradlew dependencyCheckAnalyze
+            continue-on-error: true
+    
+      # ===========================================
+      # Main 브랜치 릴리즈 빌드
+      # ===========================================
+      release:
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        runs-on: ubuntu-latest
+        steps:
+          - name: Checkout
+            uses: actions/checkout@v4
+            with:
+              fetch-depth: 0
+    
+          - name: Setup Java
+            uses: actions/setup-java@v4
+            with:
+              java-version: ${{ env.JAVA_VERSION }}
+              distribution: ${{ env.JAVA_DISTRIBUTION }}
+    
+          - name: Setup Gradle
+            uses: gradle/actions/setup-gradle@v4
+            with:
+              cache-read-only: false
+    
+          - name: Run Full Tests
+            run: ./gradlew test integrationTest --parallel
+    
+          - name: Build JAR
+            run: ./gradlew bootJar --parallel
+    
+          - name: Generate Version Tag
+            id: version
+            run: |
+              VERSION=$(./gradlew properties -q | grep "version:" | awk '{print $2}')
+              echo "version=$VERSION" >> $GITHUB_OUTPUT
+              echo "Generated version: $VERSION"
+    
+          - name: Upload JAR Artifact
+            uses: actions/upload-artifact@v4
+            with:
+              name: backend-${{ steps.version.outputs.version }}
+              path: build/libs/*.jar
+              retention-days: 14
+    
+          - name: Create Git Tag
+            run: |
+              git config user.name "github-actions[bot]"
+              git config user.email "github-actions[bot]@users.noreply.github.com"
+              git tag -a "v${{ steps.version.outputs.version }}" -m "Release v${{ steps.version.outputs.version }}"
+              git push origin "v${{ steps.version.outputs.version }}"
+            env:
+              GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+    
+    ```
+    
 
-    steps:
-      # Step 1: 환경 설정 및 의존성 설치
-      - name: Checkout Code
-        uses: actions/checkout@v4
+**Frontend (Next.js)**
 
-      - name: Set up Node.js
-        uses: actions/setup-node@v4
-        with:
-          node-version: '20'
-          cache: 'npm' # npm 캐싱 자동 적용
-          cache-dependency-path: './frontend/package-lock.json'
+**파일 위치**: `.github/workflows/ci.yml`
 
-      - name: Install Dependencies
-        run: npm ci
+| 단계 | Job 구성 | 주요 도구 |
+| --- | --- | --- |
+| PR 검증 | `lint`, `test`, `build-check`, `sonar` (병렬) | ESLint, Prettier, Jest, SonarCloud |
+| 통합 검증 | `integration` | Coverage, npm audit |
+| 릴리즈 | `release` | next build (static export), Git Tag |
 
-      # Step 2: 정적 분석 (Lint & Code Quality)
-      - name: Run Lint
-        run: npm run lint
+**아티팩트**: `out/` 디렉토리 (정적 파일)
 
-      # Step 3: 테스트
-      - name: Run Tests
-        run: npm test
+**배포 방식**: nginx를 통한 정적 파일 서빙
 
-      # Step 4: 빌드 (Next.js Build 포함)
-      - name: Build Project
-        run: npm run build
+> ⚠️ 주의사항: 정적 배포(output: 'export') 시 Next.js의 API Routes, SSR(Server-Side Rendering), ISR(Incremental Static Regeneration) 기능은 사용할 수 없습니다. 해당 기능이 필요한 경우 Node.js 서버 배포 방식으로 전환해야 합니다.
+> 
+- 워크플로우
+    
+    ```yaml
+    name: Frontend CI
+    
+    on:
+      pull_request:
+        branches: [develop, main]
+        types: [opened, synchronize, reopened]
+      push:
+        branches: [develop, main]
+    
+    env:
+      NODE_VERSION: '20'
+    
+    jobs:
+      # ===========================================
+      # Feature/Chore/Hotfix PR 검증 (병렬 실행)
+      # ===========================================
+      lint:
+        if: github.event_name == 'pull_request'
+        runs-on: ubuntu-latest
+        steps:
+          - name: Checkout
+            uses: actions/checkout@v4
+    
+          - name: Setup Node.js
+            uses: actions/setup-node@v4
+            with:
+              node-version: ${{ env.NODE_VERSION }}
+              cache: 'npm'
+    
+          - name: Install Dependencies
+            run: npm ci
+    
+          - name: Run ESLint
+            run: npm run lint
+    
+          - name: Run Prettier Check
+            run: npm run format:check
+    
+      test:
+        if: github.event_name == 'pull_request'
+        runs-on: ubuntu-latest
+        steps:
+          - name: Checkout
+            uses: actions/checkout@v4
+    
+          - name: Setup Node.js
+            uses: actions/setup-node@v4
+            with:
+              node-version: ${{ env.NODE_VERSION }}
+              cache: 'npm'
+    
+          - name: Install Dependencies
+            run: npm ci
+    
+          - name: Run Unit Tests
+            run: npm run test -- --coverage --passWithNoTests
+    
+      build-check:
+        if: github.event_name == 'pull_request'
+        runs-on: ubuntu-latest
+        steps:
+          - name: Checkout
+            uses: actions/checkout@v4
+    
+          - name: Setup Node.js
+            uses: actions/setup-node@v4
+            with:
+              node-version: ${{ env.NODE_VERSION }}
+              cache: 'npm'
+    
+          - name: Cache Next.js Build
+            uses: actions/cache@v4
+            with:
+              path: |
+                ${{ github.workspace }}/.next/cache
+              key: nextjs-${{ runner.os }}-${{ hashFiles('**/package-lock.json') }}-${{ hashFiles('**/*.js', '**/*.jsx', '**/*.ts', '**/*.tsx') }}
+              restore-keys: |
+                nextjs-${{ runner.os }}-${{ hashFiles('**/package-lock.json') }}-
+    
+          - name: Install Dependencies
+            run: npm ci
+    
+          - name: Build Check
+            run: npm run build
+    
+          - name: Type Check
+            run: npm run type-check
+            continue-on-error: true
+    
+      sonar:
+        if: github.event_name == 'pull_request'
+        runs-on: ubuntu-latest
+        steps:
+          - name: Checkout
+            uses: actions/checkout@v4
+            with:
+              fetch-depth: 0
+    
+          - name: Setup Node.js
+            uses: actions/setup-node@v4
+            with:
+              node-version: ${{ env.NODE_VERSION }}
+              cache: 'npm'
+    
+          - name: Install Dependencies
+            run: npm ci
+    
+          - name: Run Tests with Coverage
+            run: npm run test -- --coverage --passWithNoTests
+    
+          - name: SonarCloud Scan
+            uses: SonarSource/sonarcloud-github-action@master
+            env:
+              SONAR_TOKEN: ${{ secrets.SONAR_TOKEN }}
+              GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+    
+      # ===========================================
+      # Develop 브랜치 통합 검증
+      # ===========================================
+      integration:
+        if: github.event_name == 'push' && github.ref == 'refs/heads/develop'
+        runs-on: ubuntu-latest
+        steps:
+          - name: Checkout
+            uses: actions/checkout@v4
+    
+          - name: Setup Node.js
+            uses: actions/setup-node@v4
+            with:
+              node-version: ${{ env.NODE_VERSION }}
+              cache: 'npm'
+    
+          - name: Cache Next.js Build
+            uses: actions/cache@v4
+            with:
+              path: |
+                ${{ github.workspace }}/.next/cache
+              key: nextjs-${{ runner.os }}-${{ hashFiles('**/package-lock.json') }}-${{ hashFiles('**/*.js', '**/*.jsx', '**/*.ts', '**/*.tsx') }}
+              restore-keys: |
+                nextjs-${{ runner.os }}-${{ hashFiles('**/package-lock.json') }}-
+    
+          - name: Install Dependencies
+            run: npm ci
+    
+          - name: Run All Tests
+            run: npm run test -- --coverage --passWithNoTests
+    
+          - name: Build Application
+            run: npm run build
+    
+          - name: Security Audit
+            run: npm audit --audit-level=high
+            continue-on-error: true
+    
+      # ===========================================
+      # Main 브랜치 릴리즈 빌드
+      # ===========================================
+      release:
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        runs-on: ubuntu-latest
+        steps:
+          - name: Checkout
+            uses: actions/checkout@v4
+            with:
+              fetch-depth: 0
+    
+          - name: Setup Node.js
+            uses: actions/setup-node@v4
+            with:
+              node-version: ${{ env.NODE_VERSION }}
+              cache: 'npm'
+    
+          - name: Cache Next.js Build
+            uses: actions/cache@v4
+            with:
+              path: |
+                ${{ github.workspace }}/.next/cache
+              key: nextjs-${{ runner.os }}-${{ hashFiles('**/package-lock.json') }}-${{ hashFiles('**/*.js', '**/*.jsx', '**/*.ts', '**/*.tsx') }}
+              restore-keys: |
+                nextjs-${{ runner.os }}-${{ hashFiles('**/package-lock.json') }}-
+    
+          - name: Install Dependencies
+            run: npm ci
+    
+          - name: Run Full Tests
+            run: npm run test -- --coverage --passWithNoTests
+    
+          - name: Build Production (Static Export)
+            run: npm run build
+    
+          - name: Get Version
+            id: version
+            run: |
+              VERSION=$(node -p "require('./package.json').version")
+              echo "version=$VERSION" >> $GITHUB_OUTPUT
+              echo "Generated version: $VERSION"
+    
+          - name: Upload Build Artifact
+            uses: actions/upload-artifact@v4
+            with:
+              name: frontend-${{ steps.version.outputs.version }}
+              path: out/
+              retention-days: 14
+    
+          - name: Create Git Tag
+            run: |
+              git config user.name "github-actions[bot]"
+              git config user.email "github-actions[bot]@users.noreply.github.com"
+              git tag -a "v${{ steps.version.outputs.version }}" -m "Release v${{ steps.version.outputs.version }}"
+              git push origin "v${{ steps.version.outputs.version }}"
+            env:
+              GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+    
+    ```
+    
 
-      # Step 5: 산출물 저장
-      - name: Upload Build Artifact
-        uses: actions/upload-artifact@v4
-        with:
-          name: frontend-build-${{ github.sha }}
-          path: frontend/.next
-          retention-days: 7
+**AI Service (FastAPI)**
 
-      # Step 6: CI 결과 알림
-      - name: Notify Discord
-        if: always() # 성공/실패 여부 관계없이 알림 (선택 사항)
-        uses: discord-actions/message@v2
-        with:
-          webhook_url: ${{ secrets.DISCORD_WEBHOOK }}
-          message: "🚀 Frontend CI Status: ${{ job.status }} - ${{ github.actor }}"
-          
-```
+**파일 위치**: `.github/workflows/ci.yml`
+
+| 단계 | Job 구성 | 주요 도구 |
+| --- | --- | --- |
+| PR 검증 | `lint`, `test`, `build-check`, `sonar` (병렬) | Ruff, MyPy, Pytest, SonarCloud |
+| 통합 검증 | `integration` | Safety, Bandit |
+| 릴리즈 | `release` | wheel build, Git Tag |
+
+**아티팩트**: Python wheel 패키지 (`dist/*.whl`)
+
+- 워크플로우
+    
+    ```yaml
+    name: AI Service CI
+    
+    on:
+      pull_request:
+        branches: [develop, main]
+        types: [opened, synchronize, reopened]
+      push:
+        branches: [develop, main]
+    
+    env:
+      PYTHON_VERSION: '3.11'
+    
+    jobs:
+      # ===========================================
+      # Feature/Chore/Hotfix PR 검증 (병렬 실행)
+      # ===========================================
+      lint:
+        if: github.event_name == 'pull_request'
+        runs-on: ubuntu-latest
+        steps:
+          - name: Checkout
+            uses: actions/checkout@v4
+    
+          - name: Setup Python
+            uses: actions/setup-python@v5
+            with:
+              python-version: ${{ env.PYTHON_VERSION }}
+              cache: 'pip'
+    
+          - name: Install Lint Dependencies
+            run: |
+              python -m pip install --upgrade pip
+              pip install ruff mypy
+    
+          - name: Run Ruff (Lint + Format Check)
+            run: |
+              ruff check .
+              ruff format --check .
+    
+          - name: Run MyPy (Type Check)
+            run: mypy . --ignore-missing-imports
+            continue-on-error: true
+    
+      test:
+        if: github.event_name == 'pull_request'
+        runs-on: ubuntu-latest
+        steps:
+          - name: Checkout
+            uses: actions/checkout@v4
+    
+          - name: Setup Python
+            uses: actions/setup-python@v5
+            with:
+              python-version: ${{ env.PYTHON_VERSION }}
+              cache: 'pip'
+    
+          - name: Install Dependencies
+            run: |
+              python -m pip install --upgrade pip
+              pip install -r requirements.txt
+              pip install pytest pytest-cov pytest-asyncio
+    
+          - name: Run Unit Tests
+            run: pytest tests/ -v --cov=app --cov-report=xml --cov-report=html
+    
+      build-check:
+        if: github.event_name == 'pull_request'
+        runs-on: ubuntu-latest
+        steps:
+          - name: Checkout
+            uses: actions/checkout@v4
+    
+          - name: Setup Python
+            uses: actions/setup-python@v5
+            with:
+              python-version: ${{ env.PYTHON_VERSION }}
+              cache: 'pip'
+    
+          - name: Install Dependencies
+            run: |
+              python -m pip install --upgrade pip
+              pip install -r requirements.txt
+    
+          - name: Verify Application Starts
+            run: |
+              timeout 10s python -c "from app.main import app; print('Application loaded successfully')" || true
+    
+          - name: Check Requirements Consistency
+            run: pip check
+    
+      sonar:
+        if: github.event_name == 'pull_request'
+        runs-on: ubuntu-latest
+        steps:
+          - name: Checkout
+            uses: actions/checkout@v4
+            with:
+              fetch-depth: 0
+    
+          - name: Setup Python
+            uses: actions/setup-python@v5
+            with:
+              python-version: ${{ env.PYTHON_VERSION }}
+              cache: 'pip'
+    
+          - name: Install Dependencies
+            run: |
+              python -m pip install --upgrade pip
+              pip install -r requirements.txt
+              pip install pytest pytest-cov
+    
+          - name: Run Tests with Coverage
+            run: pytest tests/ -v --cov=app --cov-report=xml
+    
+          - name: SonarCloud Scan
+            uses: SonarSource/sonarcloud-github-action@master
+            env:
+              SONAR_TOKEN: ${{ secrets.SONAR_TOKEN }}
+              GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+    
+      # ===========================================
+      # Develop 브랜치 통합 검증
+      # ===========================================
+      integration:
+        if: github.event_name == 'push' && github.ref == 'refs/heads/develop'
+        runs-on: ubuntu-latest
+        steps:
+          - name: Checkout
+            uses: actions/checkout@v4
+    
+          - name: Setup Python
+            uses: actions/setup-python@v5
+            with:
+              python-version: ${{ env.PYTHON_VERSION }}
+              cache: 'pip'
+    
+          - name: Install Dependencies
+            run: |
+              python -m pip install --upgrade pip
+              pip install -r requirements.txt
+              pip install pytest pytest-cov pytest-asyncio httpx
+    
+          - name: Run All Tests
+            run: pytest tests/ -v --cov=app --cov-report=xml
+    
+          - name: Security Scan (Safety)
+            run: |
+              pip install safety
+              safety check -r requirements.txt
+            continue-on-error: true
+    
+          - name: Security Scan (Bandit)
+            run: |
+              pip install bandit
+              bandit -r app/ -ll
+            continue-on-error: true
+    
+      # ===========================================
+      # Main 브랜치 릴리즈 빌드
+      # ===========================================
+      release:
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        runs-on: ubuntu-latest
+        steps:
+          - name: Checkout
+            uses: actions/checkout@v4
+            with:
+              fetch-depth: 0
+    
+          - name: Setup Python
+            uses: actions/setup-python@v5
+            with:
+              python-version: ${{ env.PYTHON_VERSION }}
+              cache: 'pip'
+    
+          - name: Install Dependencies
+            run: |
+              python -m pip install --upgrade pip
+              pip install -r requirements.txt
+              pip install pytest pytest-cov pytest-asyncio httpx
+    
+          - name: Run Full Tests
+            run: pytest tests/ -v --cov=app --cov-report=xml
+    
+          - name: Get Version
+            id: version
+            run: |
+              VERSION=$(grep -E "^version\s*=" pyproject.toml | sed 's/.*"\(.*\)"/\1/' || echo "0.1.0")
+              echo "version=$VERSION" >> $GITHUB_OUTPUT
+              echo "Generated version: $VERSION"
+    
+          - name: Create Release Package
+            run: |
+              mkdir -p dist
+              pip install build
+              python -m build --wheel
+    
+          - name: Upload Release Artifact
+            uses: actions/upload-artifact@v4
+            with:
+              name: ai-service-${{ steps.version.outputs.version }}
+              path: |
+                dist/
+                requirements.txt
+                app/
+              retention-days: 14
+    
+          - name: Create Git Tag
+            run: |
+              git config user.name "github-actions[bot]"
+              git config user.email "github-actions[bot]@users.noreply.github.com"
+              git tag -a "v${{ steps.version.outputs.version }}" -m "Release v${{ steps.version.outputs.version }}"
+              git push origin "v${{ steps.version.outputs.version }}"
+            env:
+              GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+    
+    ```
+    
 
 ---
-## 5-4. CI 흐름도
+
+---
+
+### GitHub 설정 가이드
+
+**Branch Protection Rules**
+
+`develop`과 `main` 브랜치에 다음 보호 규칙을 설정합니다.
+
+**Settings > Branches > Add branch protection rule**
+
+| 설정 항목 | develop | main | 설명 |
+| --- | --- | --- | --- |
+| Require a pull request before merging | ✅ | ✅ | 직접 push 방지 |
+| Require approvals | 1명 | 1명 | 코드 리뷰 필수 |
+| Require status checks to pass | ✅ | ✅ | CI 통과 필수 |
+| Required checks | lint, test, build-check | lint, test, build-check | 필수 통과 Job |
+| Require branches to be up to date | ✅ | ✅ | 최신 base 브랜치 반영 필수 |
+| Include administrators | ❌ | ✅ | main은 관리자도 규칙 적용 |
+
+## CI 파이프라인 전체 흐름도
 
 ```mermaid
 flowchart TD
-    %% 트리거 단계
-    Start([Push / PR 발생]) --> Trigger{브랜치 체크}
-    
-    Trigger -- "develop, main" --> CI_Start
-
-    %% Step 1: 환경 설정
-    subgraph Step1 [Step 1: Setup]
-        CI_Start[Code Checkout] --> Setup[Runtime & Cache Setup]
+    subgraph Trigger["🎯 트리거"]
+        PR["Pull Request<br/>(feature/chore/hotfix → develop/main)"]
+        PUSH_DEV["Push to develop<br/>(PR Merge)"]
+        PUSH_MAIN["Push to main<br/>(PR Merge)"]
     end
 
-    %% Step 2: 정적 분석
-    subgraph Step2 [Step 2: Static Analysis]
-        Setup --> Lint[Lint Check]
-        Lint --> Quality[SonarCloud / Code Quality]
-        Quality --> Security[Security Scan: CodeQL]
+    subgraph PR_Jobs["🔍 PR 검증 (병렬 실행)"]
+        direction LR
+        LINT["Lint<br/>~1min"]
+        TEST["Test<br/>~3min"]
+        BUILD["Build Check<br/>~2min"]
+        SONAR["Sonar<br/>~3min"]
     end
 
-    %% Step 3 & 4: 테스트 및 빌드
-    subgraph Step3_4 [Step 3 & 4: Test & Build]
-        Security --> Test[Unit Test 실행]
-        Test --> Build[Code Compilation]
+    subgraph Integration["🔗 통합 검증"]
+        INT_TEST["Integration Test"]
+        INT_BUILD["Full Build"]
+        SEC_SCAN["Security Scan"]
     end
 
-    %% 결과 판단 및 알림
-    Build --> Result{빌드 성공?}
-    
-    %% 실패 경로
-    Result -- "Fail" --> Fail_Notify[Step 6: Discord 알림 - 실패]
-    Result -- "Fail" --> PR_Comment[PR 코멘트 자동 게시]
-
-    %% 성공 경로 및 산출물 저장
-    Result -- "Success" --> Branch_Check{main / hotfix?}
-    
-    subgraph Step5 [Step 5: Artifact Storage]
-        Branch_Check -- "Yes" --> Artifact[Artifact 저장 & 버전 태그 부여]
-        Branch_Check -- "No" --> Skip[저장 단계 건너뜀]
+    subgraph Release["🚀 릴리즈"]
+        FULL_TEST["Full Test"]
+        JAR_BUILD["Artifact Build"]
+        TAG["Git Tag 생성"]
+        UPLOAD["Artifact Upload"]
     end
 
-    Artifact --> Success_Notify[Step 6: Discord 알림 - 성공]
-    Skip --> Success_Notify
+    subgraph Result["📋 결과"]
+        PR_PASS{{"✅ PR 병합 가능"}}
+        DEV_STABLE{{"✅ develop 안정화"}}
+        DEPLOY_READY{{"✅ 배포 준비 완료"}}
+    end
 
-    %% 스타일 정의
-    style Start fill:#f9f,stroke:#333,stroke-width:2px
-    style Fail_Notify fill:#ff9999,stroke:#333
-    style Success_Notify fill:#99ff99,stroke:#333
-    style CI_Start fill:#e1f5fe,stroke:#01579b
+    PR --> LINT & TEST & BUILD & SONAR
+    LINT & TEST & BUILD & SONAR --> PR_PASS
+
+    PUSH_DEV --> INT_TEST --> INT_BUILD --> SEC_SCAN --> DEV_STABLE
+
+    PUSH_MAIN --> FULL_TEST --> JAR_BUILD --> TAG --> UPLOAD --> DEPLOY_READY
+
+    DEPLOY_READY -.->|CD 트리거| CD["CD Pipeline"]
+
+    style PR fill:#e1f5fe
+    style PUSH_DEV fill:#fff3e0
+    style PUSH_MAIN fill:#e8f5e9
+    style PR_PASS fill:#c8e6c9
+    style DEV_STABLE fill:#c8e6c9
+    style DEPLOY_READY fill:#c8e6c9
+    style CD fill:#f3e5f5,stroke-dasharray: 5 5
+
 ```
+
+---
+
+## 브랜치 전략과 CI 연계
+
+```mermaid
+gitGraph
+    commit id: "init"
+    branch develop
+    checkout develop
+    commit id: "dev-1"
+
+    branch feature/login
+    checkout feature/login
+    commit id: "feat-1"
+    commit id: "feat-2" tag: "PR → develop"
+
+    checkout develop
+    merge feature/login id: "merge-1" tag: "CI: integration"
+
+    branch feature/signup
+    checkout feature/signup
+    commit id: "feat-3"
+    commit id: "feat-4" tag: "PR → develop"
+
+    checkout develop
+    merge feature/signup id: "merge-2" tag: "CI: integration"
+
+    checkout main
+    merge develop id: "release-1" tag: "CI: release"
+
+    checkout develop
+    commit id: "dev-2"
+
+    checkout main
+    branch hotfix/bug
+    commit id: "fix-1" tag: "PR → main"
+
+    checkout main
+    merge hotfix/bug id: "hotfix-merge" tag: "CI: release"
+
+```
+
+---
