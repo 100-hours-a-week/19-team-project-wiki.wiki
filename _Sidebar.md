@@ -32,4 +32,6 @@
     <ul>
         <li><a href="https://github.com/100-hours-a-week/19-team-project-wiki/wiki/Team-Minutes-Rule"> Team Minutes</a> </li>
         <li><a href="https://github.com/100-hours-a-week/19-team-project-wiki/wiki/Team-Communication-Rule"> Team Communication</a> </li>
+        <li><a href="https://github.com/100-hours-a-week/19-team-project-wiki/wiki/Kanban-Board-Convention-Rule"> Kanban Board Convention</a> </li>
     </ul>
+
