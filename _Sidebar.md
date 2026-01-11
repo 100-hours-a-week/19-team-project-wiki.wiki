@@ -31,5 +31,5 @@
 <h1> 🤝 Rules </h1>
     <ul>
         <li><a href="https://github.com/100-hours-a-week/19-team-project-wiki/wiki/Team-Minutes-Rule"> Team Minutes</a> </li>
-        <li><a href="https://github.com/100-hours-a-week/19-team-project-wiki/wiki/Team-Communication-Rule"> Team Minutes</a> </li>
+        <li><a href="https://github.com/100-hours-a-week/19-team-project-wiki/wiki/Team-Communication-Rule"> Team Communication</a> </li>
     </ul>
