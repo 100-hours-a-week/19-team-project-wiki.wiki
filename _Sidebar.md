@@ -30,5 +30,5 @@
 
 <h1> 🤝 Rules </h1>
     <ul>
-        <li><a href="https://github.com/100-hours-a-week/19-team-project-wiki/wiki/Meeting-Rules-&-Template"> Team Minutes</a> </li>
+        <li><a href="https://github.com/100-hours-a-week/19-team-project-wiki/wiki/Team-Minutes-Rule"> Team Minutes</a> </li>
     </ul>
