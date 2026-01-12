@@ -711,7 +711,9 @@ Caddyfile의 라우팅 구조는 Nginx conf로 1:1 매핑이 가능하여 전환
 
 ### 8.1 MVP 인프라 아키텍처
 
-<img width="1000" height="800" alt="image" src="https://github.com/user-attachments/assets/ca8bcf2e-156a-4fc4-a5df-907a0622c574" />
+<p align=center>
+  <img width="950" height="800" alt="bigbang-infrastructure" src="https://github.com/user-attachments/assets/0e8712ca-87cf-4117-a749-79260a8c0c0c" />
+</p>
 
 | 항목 | 구성 |
 |:-----|:-----|
