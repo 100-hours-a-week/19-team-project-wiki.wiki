@@ -67,19 +67,19 @@
 
 | 도구 | 무료 Tier | 월간 예상 사용량 대비 | 추가 인프라 비용 | 예산 적합도 |
 | --- | --- | --- | --- | --- |
-| GitHub Actions | 2,000분/월 | 15% 사용 (충분) | 없음 | ✅ 매우 적합 |
-| Jenkins | 무제한 (소프트웨어) | - | 서버 필수 ($5~20+/월) | ⚠️ 조건부 적합 |
-| CircleCI | 250분/월 | 120% 사용 (초과) | 없음 | ❌ 부적합 |
-| GitLab CI/CD | 400분/월 | 75% 사용 (충분) | 없음 | ✅ 적합 |
+| GitHub Actions | 2,000분/월 | 15% 사용 (충분) | 없음 | 매우 적합 |
+| Jenkins | 무제한 (소프트웨어) | - | 서버 필수 ($5~20+/월) | 조건부 적합 |
+| CircleCI | 250분/월 | 120% 사용 (초과) | 없음 | 부적합 |
+| GitLab CI/CD | 400분/월 | 75% 사용 (충분) | 없음 | 적합 |
 
 ## 협업 효율성 비교
 
 | 도구 | GitHub 통합 | PR/코드 리뷰 연동 | 협업 적합도 |
 | --- | --- | --- | --- |
-| GitHub Actions | 네이티브 | 자동 연동 | ✅ 매우 적합 |
-| Jenkins | 플러그인 필요 | 별도 설정 | ❌ 부적합 |
-| CircleCI | API 연동 | 설정 필요 | ⚠️ 보통 |
-| GitLab CI/CD | 저장소 이전 필요 | 네이티브 (GitLab) | ❌ 부적합 |
+| GitHub Actions | 네이티브 | 자동 연동 | 매우 적합 |
+| Jenkins | 플러그인 필요 | 별도 설정 | 부적합 |
+| CircleCI | API 연동 | 설정 필요 | 보통 |
+| GitLab CI/CD | 저장소 이전 필요 | 네이티브 (GitLab) | 부적합 |
 
 ---
 
@@ -727,7 +727,7 @@ Re-Fit 서비스는 Backend, Frontend, AI 세 개의 레포지토리로 구성�
 
 **배포 방식**: nginx를 통한 정적 파일 서빙
 
-> ⚠️ 주의사항: 정적 배포(output: 'export') 시 Next.js의 API Routes, SSR(Server-Side Rendering), ISR(Incremental Static Regeneration) 기능은 사용할 수 없습니다. 해당 기능이 필요한 경우 Node.js 서버 배포 방식으로 전환해야 합니다.
+> 주의사항: 정적 배포(output: 'export') 시 Next.js의 API Routes, SSR(Server-Side Rendering), ISR(Incremental Static Regeneration) 기능은 사용할 수 없습니다. 해당 기능이 필요한 경우 Node.js 서버 배포 방식으로 전환해야 합니다.
 > 
 - 워크플로우
     
@@ -1196,24 +1196,24 @@ Re-Fit 서비스는 Backend, Frontend, AI 세 개의 레포지토리로 구성�
 
 | 설정 항목 | develop | main | 설명 |
 | --- | --- | --- | --- |
-| Require a pull request before merging | ✅ | ✅ | 직접 push 방지 |
+| Require a pull request before merging | O | O | 직접 push 방지 |
 | Require approvals | 1명 | 1명 | 코드 리뷰 필수 |
-| Require status checks to pass | ✅ | ✅ | CI 통과 필수 |
+| Require status checks to pass | O | O | CI 통과 필수 |
 | Required checks | lint, test, build-check | lint, test, build-check | 필수 통과 Job |
-| Require branches to be up to date | ✅ | ✅ | 최신 base 브랜치 반영 필수 |
-| Include administrators | ❌ | ✅ | main은 관리자도 규칙 적용 |
+| Require branches to be up to date | O | O | 최신 base 브랜치 반영 필수 |
+| Include administrators | X | O | main은 관리자도 규칙 적용 |
 
 ## CI 파이프라인 전체 흐름도
 
 ```mermaid
 flowchart TD
-    subgraph Trigger["🎯 트리거"]
+    subgraph Trigger["트리거"]
         PR["Pull Request<br/>(feature/chore/hotfix → develop/main)"]
         PUSH_DEV["Push to develop<br/>(PR Merge)"]
         PUSH_MAIN["Push to main<br/>(PR Merge)"]
     end
 
-    subgraph PR_Jobs["🔍 PR 검증 (병렬 실행)"]
+    subgraph PR_Jobs["PR 검증 (병렬 실행)"]
         direction LR
         LINT["Lint<br/>~1min"]
         TEST["Test<br/>~3min"]
@@ -1221,23 +1221,23 @@ flowchart TD
         SONAR["Sonar<br/>~3min"]
     end
 
-    subgraph Integration["🔗 통합 검증"]
+    subgraph Integration["통합 검증"]
         INT_TEST["Integration Test"]
         INT_BUILD["Full Build"]
         SEC_SCAN["Security Scan"]
     end
 
-    subgraph Release["🚀 릴리즈"]
+    subgraph Release["릴리즈"]
         FULL_TEST["Full Test"]
         JAR_BUILD["Artifact Build"]
         TAG["Git Tag 생성"]
         UPLOAD["Artifact Upload"]
     end
 
-    subgraph Result["📋 결과"]
-        PR_PASS{{"✅ PR 병합 가능"}}
-        DEV_STABLE{{"✅ develop 안정화"}}
-        DEPLOY_READY{{"✅ 배포 준비 완료"}}
+    subgraph Result["결과"]
+        PR_PASS{{"PR 병합 가능"}}
+        DEV_STABLE{{"develop 안정화"}}
+        DEPLOY_READY{{"배포 준비 완료"}}
     end
 
     PR --> LINT & TEST & BUILD & SONAR
