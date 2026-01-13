@@ -16,7 +16,8 @@
 ### 다이어그램
 
 ```mermaid
-flowchart LR
+
+ flowchart LR
   FE[Frontend] --> BE[Core Backend]
   BE --> S3[(Object Storage)]
   BE -->|POST /ai/docai/parse| AIGW[AI API]
@@ -34,7 +35,7 @@ flowchart LR
   V1 --> V2[VLM PII Detect]
   V2 --> V3[Mask Images]
   V3 --> V4[OCR]
-  V4 --> E1
+  V4 --> T2
 
   E1 --> N1[Validate Normalize]
   N1 --> S1[Save Result]
@@ -44,35 +45,32 @@ flowchart LR
 
 ### 단계와 역할 설명(핵심만)
 
-- **D0 Detect PDF Type**
-    - 역할: 업로드된 PDF를 **텍스트 기반(text)** / **스캔본(scanned)** 으로 판별해 파이프라인 분기
+- **D0 : Detect PDF Type**
+    - 역할: 업로드된 PDF를 텍스트 기반(text) / 스캔본(scanned) 으로 판별해 파이프라인 분기
     - 출력: `pdf_type = text | scanned`
 
 ---
 
 ### Text PDF Pipeline (T1~T2 → 공통 추출/정규화)
 
-- **T1 Text Extract**
+- **T1 : Text Extract**
     - 역할: PDF에서 텍스트를 직접 추출
     - 출력: `raw_text`
-- **T2 Presidio Mask (Text PII)**
-    - 역할: 이름/전화번호/이메일 등 텍스트 PII 마스킹
-    - 출력: `masked_text`
 
 ---
 
 ### Scanned/Image PDF Pipeline (V1~V4 → 공통 추출/정규화)
 
-- **V1 PDF → Images**
+- **V1 : PDF → Images**
     - 역할: PDF를 페이지 단위 이미지로 변환
     - 출력: `page_images[]`
-- **V2 VLM PII Detect**
-    - 역할: 얼굴/서명/QR/연락처 이미지 등 **시각적 PII 영역 bbox 탐지**
+- **V2 : VLM PII Detect**
+    - 역할: 얼굴/서명/QR/연락처 이미지 등 시각적 PII 영역 bbox 탐지
     - 출력: `pii_boxes[]`
-- **V3 Mask Images**
+- **V3 : Mask Images**
     - 역할: bbox 기반 블러/박스 처리로 이미지 PII 마스킹
     - 출력: `masked_images[]`
-- **V4 OCR**
+- **V4 : OCR**
     - 역할: 마스킹된 이미지에서 텍스트 OCR
     - 출력: `ocr_text`
 
@@ -80,11 +78,14 @@ flowchart LR
 
 ### Common Extraction & Post-process (공통)
 
-- **E1 LLM Field Extraction**
+- **T2 : Presidio Mask (Text PII)**
+    - 역할: 이름/전화번호/이메일 등 텍스트 PII 마스킹
+    - 출력: `masked_text`
+- **E1 : LLM Field Extract**
     - 입력: `masked_text`(text 경로) 또는 `ocr_text`(scanned 경로)
     - 역할: LLM으로 필드 추출(JSON 스키마 형태)
     - 출력: `fields_json`
-- **N1 Schema Validate / Normalize**
+- **N1 : Validate Normalize**
     - 역할: 필드 타입/형식 검증, 누락값 처리, 표준 포맷으로 정규화
     - 출력: `normalized_fields_json`
 
@@ -92,9 +93,9 @@ flowchart LR
 
 ### Save
 
-- **SAVE**
+- **S1 : SAVE Result**
     - 역할: 결과 저장 + Job 상태 업데이트
-    - 상태 예시: `SUCCEEDED / FAILED / REJECTED`
+    - 상태 예시: `SUCCEEDED / FAILED`
     - 저장: 원본/마스킹 결과(옵션), 추출 JSON, 정규화 JSON, 에러 로그, 처리 시간 등
 
 ## B. Report : LLM 서비스
@@ -206,7 +207,7 @@ flowchart TB
 
 - **(Core → AI API) 홈화면 추천 요청**
     - 역할: 홈화면용 멘토 카드 리스트 생성(보통 sync)
-    - 입력: `user_id` *(또는 `resume_id`)*
+    - 입력: `user_id`
     - 출력: `mentors_topk[]` (Top-K 리스트)
 - **R1 Load Seeker Profile**
     - 역할: 구직자 프로필 로드(직무/연차/스택 또는 이력서 파싱 요약)
@@ -230,7 +231,7 @@ flowchart TB
     - 역할: 상위 후보의 연차 갭이 너무 크면 UX가 나빠질 수 있어서,`response_rate` (또는 `recent_active_at`) 기준으로 보정 정렬
     - 출력: `final_topk[]`
 - **Finalize**
-    - 역할: Top-K 카드 데이터를 리턴(옵션으로 캐시)
+    - 역할: Top-K 카드 데이터를 리턴
 
 ## D. Agent
 
@@ -238,27 +239,33 @@ flowchart TB
 
 ```mermaid
 flowchart TB
-  U[User Message] --> BE[Core Backend]
-  BE -->|POST /ai/agent/reply| AIGW[AI API]
-  AIGW --> AG[Agent Realtime]
-  AG --> RDS[Redis Session Slot]
+  AG[Agent Realtime] --> RDS[Redis Agent State]
   AG --> A0[Router]
 
   A0 -->|D1| SF[Slot Filling]
   SF --> S1[Load Slots]
-  S1 --> S2{Slots Complete}
-  S2 -->|No| S3[Ask Missing Slots]
-  S3 --> S4[Stream Reply]
-  S2 -->|Yes| S5[Embed Slots]
-  S5 --> S6[Vector Search Top N]
-  S6 --> S7[Rule Rerank]
-  S7 --> S8[Render Cards]
-  S8 --> S9[Stream Reply]
+  S1 --> S2[Update Slots]
+  S2 --> S3[Embed Slots]
+  S3 --> S4[Vector Search Top N]
+  S4 --> S5[Rule Rerank]
+  S5 --> S6[Render Cards]
+  S6 --> S7{Slots Missing}
+
+  S7 -->|Yes| S8[Generate Slot Question]
+  S7 -->|No| S9[Compose Reply]
+  S8 --> S9
+
+  S9 --> S10[Open Stream]
+  S10 --> S11[Send Cards]
+  S11 --> S12[Stream Text]
+  S12 --> S13[Close Stream]
 
   A0 -->|D2| QR[Question Refinement]
   QR --> Q1[Evaluate Quality]
   Q1 --> Q2[Generate Improved Question]
-  Q2 --> Q3[Stream Reply]
+  Q2 --> Q3[Open Stream]
+  Q3 --> Q4[Stream Text]
+  Q4 --> Q5[Close Stream]
 
   A0 -->|D3| AM[AIMento]
   AM --> M0[Presidio Mask]
@@ -266,7 +273,9 @@ flowchart TB
   M1 -->|Yes| M2[Retrieve Context]
   M1 -->|No| M3[Generate Answer]
   M2 --> M3
-  M3 --> M4[Stream Reply]
+  M3 --> M4[Open Stream]
+  M4 --> M5[Stream Text]
+  M5 --> M6[Close Stream]
 
 ```
 
@@ -274,7 +283,7 @@ flowchart TB
 
 - Router가 추천 커스텀 의도를 판단
 - Redis에서 슬롯을 로드하고 업데이트
-- 슬롯이 미완성이면 LLM이 부족 슬롯만 질문 생성
+- 슬롯이 미완성이어도 현재 슬롯으로 추천을 생성하고, 부족 슬롯이 있으면 정확도 향상을 위한 추가 질문을 함께 포함
 - 슬롯이 완성이면 슬롯 기반으로 임베딩 생성
 - 벡터 검색으로 멘토 Top N 후보 조회
 - 직무 일치와 경력 근접에 가중치 부여해서 재정렬
@@ -422,10 +431,6 @@ def docai_worker(job_id: str):
         pii_boxes = vlm_detect_pii(imgs)     # Florence-2
         masked_imgs = mask_images(imgs, pii_boxes)
         ocr_text = run_ocr(masked_imgs)
-        label, conf = resume_classifier(ocr_text)  # KcBERT
-        if label != "resume" or conf < 0.7:
-            return db.finish_job(job_id, status="REJECTED", error_code="NOT_RESUME")
-
         fields = llm_extract_fields(ocr_text)
         result = validate_and_normalize(fields)
 
@@ -433,7 +438,7 @@ def docai_worker(job_id: str):
     db.finish_job(job_id, status="SUCCEEDED")
 ```
 
-## 3.3 Report Worker(RAG + LLM Chain)
+## 3.3 Report Worker
 
 ```python
 def report_worker(job_id: str):
@@ -448,10 +453,9 @@ def report_worker(job_id: str):
     reqs = llm_extract_requirements(inputs["job_text"])        # Gemini Flash
     skills = llm_extract_candidate(inputs["resume_text"], inputs["chat_summary"])
 
-    contexts = vector_search(build_query(reqs, skills))         # pgvector/Qdrant
     scores = compute_scores(reqs, skills)                       # rules
 
-    report = llm_generate_report(reqs, skills, scores, contexts)
+    report = llm_generate_report(reqs, skills, scores)
     report = validate_and_normalize(report)
 
     db.save_result(job_id, report, trace_versions=True)
@@ -467,7 +471,6 @@ def reco_sync(query: dict):
   candidates = vector_topk(q_vec, filters)
   ranked = rerank_with_rules(candidates, query)
 return ranked
-
 ```
 
 ## 3.5 Agent(LangGraph 스타일: Router + Tool + 루프 + RAG)
@@ -477,28 +480,48 @@ def agent_reply(req):
     session_id = req["chat_session_id"]
     msg = req["message"]
 
-    intent = router_intent(msg)# LLM or lightweight classifier
-    if intent =="SLOT_FILLING":
-        slots = redis.get(session_id)or {}
-        slots = update_slots(slots, msg)
-        if not slots_complete(slots):
-            q = llm_ask_missing_slots(slots)# Gemini Flash
-            redis.set(session_id, slots)
-            return stream_text(q)
-		    recos = reco_sync(slots)# call C
-		    return stream_cards(render_cards(recos, slots))
+    intent = router_intent(msg)  # LLM or lightweight classifier
 
-		if intent =="REFINEMENT":
-        evals = llm_eval_question(msg)# Gemini Flash
+    # D1 Slot Filling: 부족해도 추천은 생성, 부족 슬롯 있으면 추가 질문을 같이 보냄
+    if intent == "SLOT_FILLING":
+        slots = redis.get(session_id) or {}
+        slots = update_slots(slots, msg)
+
+        # 1) 현재 슬롯만으로도 추천은 항상 수행
+        recos = reco_sync(slots)  # pgvector topN + rule rerank
+        cards = render_cards(recos, slots)
+
+        # 2) 부족 슬롯이 있으면 "정확도 향상을 위한 질문"을 추가
+        question = None
+        if slots_missing(slots):  # slots_complete의 반대 개념(필수 슬롯 일부라도 없으면 True)
+            question = llm_ask_missing_slots(slots)  # Gemini Flash
+
+        # 3) 슬롯 상태는 Redis에만 저장(추천 결과는 저장 안 함)
+        redis.set(session_id, slots)
+
+        # 4) 스트리밍: 카드 먼저, 텍스트는 추천 멘트 + (옵션) 추가 질문
+        #    stream_cards_and_text는 SSE/WS로 start -> cards -> text_delta -> end를 보내는 헬퍼라고 가정
+        return stream_cards_and_text(cards=cards, text=compose_reco_text(slots, question))
+
+    # D2 Question Refinement
+    if intent == "REFINEMENT":
+        evals = llm_eval_question(msg)  # Gemini Flash
         improved = llm_generate_templates(msg, evals)
+        # 텍스트/템플릿을 스트리밍하거나 JSON으로 한 번에 반환 중 택1
         return stream_json(improved)
 
-# AIMento
-    masked = presidio_mask(msg)
-    use_rag = llm_decide_rag(masked)
-    contexts = vector_search(masked)if use_ragelse []
-    answer = vllm_generate_persona(masked, contexts)# Llama 3.1 8B
-		return stream_text(answer)
+    # D3 AIMento
+    if intent == "AIMENTO":
+        masked = presidio_mask(msg)
+
+        use_retrieval = llm_decide_rag(masked)
+        contexts = vector_search(masked) if use_retrieval else []
+
+        answer = vllm_generate_persona(masked, contexts)  # Llama 3.1 8B
+        return stream_text(answer)
+
+    # Fallback
+    return stream_text("원하시는 기능이 '추천', '질문 코칭', '상담' 중 어떤 건지 알려주세요.")
 
 ```
 
