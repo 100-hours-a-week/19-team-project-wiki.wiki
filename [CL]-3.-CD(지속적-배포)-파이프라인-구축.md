@@ -560,7 +560,7 @@ Continuous Deployment의 리스크는 다음으로 대응하고자 합니다:
 
 **Artifact 용량 및 비용:**
 
-- 1회 배포 총 용량: 약 100~150MB (Backend JAR 80~120MB + Frontend 10~20MB + AI 5~10MB)
+- 1회 배포 총 용량: 약 100 ~ 150MB (Backend JAR 80 ~ 120MB + Frontend 10 ~ 20MB + AI 5 ~ 10MB)
 - GitHub Actions Artifact: 기본 90일 보관, retention-days로 조정 가능
 - Private 레포지토리 Free 플랜 기준 500MB 한도, 초과 시 $0.008/GB/일
 - 30일 보관 시 월 $1 미만 비용으로 운영 가능
