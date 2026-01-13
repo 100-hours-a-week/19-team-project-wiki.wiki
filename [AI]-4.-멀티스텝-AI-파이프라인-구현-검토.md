@@ -239,26 +239,23 @@ flowchart TB
 
 ```mermaid
 flowchart TB
-  AG[Agent Realtime] --> RDS[Redis Agent State]
-  AG --> A0[Router]
+  AG[Agent Realtime] --> A0[Router]
 
-  A0 -->|D1| SF[Slot Filling]
-  SF --> S1[Load Slots]
-  S1 --> S2[Update Slots]
-  S2 --> S3[Embed Slots]
-  S3 --> S4[Vector Search Top N]
-  S4 --> S5[Rule Rerank]
-  S5 --> S6[Render Cards]
-  S6 --> S7{Slots Missing}
+  A0 -->|D1| D1[Parse Conditions]
+  D1 --> D2[Build Query]
+  D2 --> D3[Embed Query]
+  D3 --> D4[Vector Search Top N]
+  D4 --> D5[Rule Rerank]
+  D5 --> D6[Render Cards]
+  D6 --> D7{Need More Conditions}
+  D7 -->|Yes| D8[Suggest Extra Conditions]
+  D7 -->|No| D9[Compose Reply]
+  D8 --> D9
 
-  S7 -->|Yes| S8[Generate Slot Question]
-  S7 -->|No| S9[Compose Reply]
-  S8 --> S9
-
-  S9 --> S10[Open Stream]
-  S10 --> S11[Send Cards]
-  S11 --> S12[Stream Text]
-  S12 --> S13[Close Stream]
+  D9 --> D10[Open Stream]
+  D10 --> D11[Send Cards]
+  D11 --> D12[Stream Text]
+  D12 --> D13[Close Stream]
 
   A0 -->|D2| QR[Question Refinement]
   QR --> Q1[Evaluate Quality]
@@ -268,6 +265,7 @@ flowchart TB
   Q4 --> Q5[Close Stream]
 
   A0 -->|D3| AM[AIMento]
+  AM --> RDS[Redis Agent State]
   AM --> M0[Presidio Mask]
   M0 --> M1{Need Retrieval}
   M1 -->|Yes| M2[Retrieve Context]
