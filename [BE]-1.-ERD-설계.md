@@ -45,8 +45,7 @@
 ### 2.1 전체 ERD
 
 **ERD Cloud 링크**: [ERD Cloud](https://www.erdcloud.com/d/TsT4E4Cqrxz7erpAb)
-<img width="1248" height="757" alt="image" src="https://github.com/user-attachments/assets/2a9cc442-3efb-4a30-8e26-5dafc50ac54c" />
-
+<img width="1342" height="862" alt="image" src="https://github.com/user-attachments/assets/71352b00-dc17-4997-8802-a0443ff02601" />
 
 
 ### 2.2 도메인별 ERD
