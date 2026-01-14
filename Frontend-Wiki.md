@@ -6,11 +6,10 @@
 ## 4단계 기술스펙
 [공통 도메인 기술스펙](https://alike-mollusk-f99.notion.site/FE-Technical-Specification-2e64457255fc80ac94e1c855bf43673e)
 <br>
-[레포트](https://github.com/100-hours-a-week/19-team-project-fe/wiki/%5BFE%5D-%EB%A0%88%ED%8F%AC%ED%8A%B8-%EB%8F%84%EB%A9%94%EC%9D%B8-%E2%80%93-FE-Technical-Specification)
-[알림](https://github.com/100-hours-a-week/19-team-project-fe/wiki/%5BFE%5D-%EC%95%8C%EB%A6%BC-%EB%8F%84%EB%A9%94%EC%9D%B8-%E2%80%93-FE-Technical-Specification)
-[채팅](https://github.com/100-hours-a-week/19-team-project-fe/wiki/%5BFE%5D-%EC%B1%84%ED%8C%85-%EB%8F%84%EB%A9%94%EC%9D%B8--%E2%80%93-FE-Technical-Specification)
-[현직자탐색](https://github.com/100-hours-a-week/19-team-project-fe/wiki/%5BFE%5D-%ED%98%84%EC%A7%81%EC%9E%90-%ED%83%90%EC%83%89-%EB%8F%84%EB%A9%94%EC%9D%B8-%E2%80%93-FE-Technical-Specification)
-<br />
+[레포트](https://alike-mollusk-f99.notion.site/FE-Report-Technical-Specification-2e74457255fc8041a38dfcb9f3cb3fe5?pvs=73)
+[Auth](https://alike-mollusk-f99.notion.site/FE-Auth-Technical-Specification-2e74457255fc80de98c8c5548631323d?pvs=73)
+[채팅](https://alike-mollusk-f99.notion.site/FE-Chat-Technical-Specification-2e74457255fc805aa754cdc3957bdb6d?pvs=73)
+
 
 ## 목차
 > - [개발 일정](#개발-일정)
