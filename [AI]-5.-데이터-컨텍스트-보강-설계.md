@@ -1,3 +1,6 @@
+# 피드백용
+- [NOTION](https://www.notion.so/5-RAG-RA-IS-VRAG-2e84457255fc80d8bbfefc9a72a9c4c5?source=copy_link)
+
 ## 0. 도입 배경 및 필요성
 
 본 서비스는 사용자의 모호한 요구사항과 비정형 데이터를 정확하게 처리하기 위해, 기능별 특성에 맞춰 Visual Context Augmentation(시각적 문맥 보강)과 RAG(검색 증강) 기술을 선택적으로 적용한다.
@@ -149,6 +152,7 @@ flowchart LR
     - **Blind Test:** RAG 적용 여부를 가린 채 현직자가 "더 사람 같은 답변"을 선택.
     - **Latency Check:** Hybrid Search 적용 시 응답 지연 시간이 허용 범위(예: 3초 이내)인지 확인## 5. 결론 및 채택 배경
 
+## 5. 결론 및 채택 배경
 본 서비스는 현직자의 살아있는 경험과 개인화된 문서 처리가 핵심 가치이다. 이를 위해 단순 LLM Fine-tuning보다는, 최신 데이터 반영과 환각 억제에 유리한 RAG 아키텍처를 채택하였다.
 
 특히 보안과 운영 효율을 위해 Single DB(pgvector)와 Transient DocAI 파이프라인을 설계의 핵심 원칙으로 삼았으며, 이를 통해 데이터 보안성과 서비스 품질을 동시에 확보할 수 있다.
