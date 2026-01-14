@@ -252,11 +252,6 @@ DELETE /api/v3/fcm-tokens
 ❌ /api/v3/expert
 ```
 
-**4. 내부 구현 용어 노출 금지**
-```
-❌ /api/v3/resumes/parse-jobs  (내부 구현 용어)
-✅ /api/v3/resumes/tasks       (도메인 용어)
-```
 
 ### 3.2 계층 구조
 
@@ -373,119 +368,212 @@ Body: { "status": "CLOSED" }
 
 ## 5. 에러 처리 전략
 
-### 5.1 HTTP 상태 코드 매핑
+### 📌 기본 원칙
 
-| 상황 | HTTP Status | Code | Message |
-|------|-------------|------|---------|
-| 요청 검증 실패 | 400 | BAD_REQUEST | invalid_request |
-| 인증 실패 | 401 | UNAUTHORIZED | unauthorized |
-| 권한 없음 | 403 | FORBIDDEN | forbidden |
-| 리소스 없음 | 404 | NOT_FOUND | {resource}_not_found |
-| 리소스 충돌 | 409 | CONFLICT | {resource}_conflict |
-| 서버 오류 | 500 | INTERNAL_SERVER_ERROR | internal_error |
+- 모든 에러 응답은 **HTTP Status Code + 내부 에러 코드(code)** 를 함께 사용한다.
+- 프론트엔드는 **code 값을 기준으로 분기 처리**한다.
+- message는 로그 및 디버깅, 또는 사용자 메시지 매핑용으로 사용한다.
+- 에러 코드는 **의미를 가지는 문자열 상수**로 정의하며, 범용 코드(BAD_REQUEST 등)는 사용하지 않는다.
 
-### 5.2 BAD_REQUEST 에러 상세 명세
+- `4xx` : 클라이언트 요청 오류 (입력값 오류, 인증/인가 실패, 비즈니스 규칙 위반)
+- `5xx` : 서버 내부 오류 또는 외부 시스템(AI 서버 등) 오류
 
-**기본 구조:**
+---
+
+### 5.1 HTTP 상태 코드 매핑 기준
+
+| HTTP Status | 설명 |
+|-------------|------|
+| 200 | 성공 |
+| 201 | 리소스 생성 성공 |
+| 202 | 비동기 작업 접수 |
+| 4xx | 클라이언트 요청 오류 (code로 상세 구분) |
+| 5xx | 서버 또는 외부 시스템 오류 |
+
+
+---
+
+### 5.2 에러 응답 기본 구조
+
 ```json
 {
-  "code": "BAD_REQUEST",
-  "message": "invalid_request",
-  "data": {
-    "field": "필드명",
-    "reason": "구체적인 사유"
-  }
-}
-```
-
-**필드 검증 실패:**
-```json
-{
-  "code": "BAD_REQUEST",
-  "message": "invalid_request",
-  "data": {
-    "field": "careers[0].end_date",
-    "reason": "end_date_must_be_after_start_date"
-  }
-}
-```
-
-**필수 필드 누락:**
-```json
-{
-  "code": "BAD_REQUEST",
-  "message": "missing_required_parameter",
-  "data": {
-    "field": "direction"
-  }
-}
-```
-
-**범위 초과:**
-```json
-{
-  "code": "BAD_REQUEST",
-  "message": "invalid_title",
-  "data": {
-    "reason": "length_out_of_range"
-  }
-}
-```
-
-**규칙 위반:**
-```json
-{
-  "code": "BAD_REQUEST",
-  "message": "nickname_rule_violation",
+  "code": "ERROR_CODE",
+  "message": "error_message",
   "data": null
 }
 ```
+- code : 에러 식별용 고유 코드 (프론트 분기 기준)
+- message : 에러 요약 문자
+- data : 추가 정보가 필요한 경우에만 사용 (없으면 null)
 
-### 5.3 에러 메시지 설계 원칙
 
-**1. 명확하고 구체적으로:**
-```json
-// ✅ Good
+
+### 5.3 400 Bad Request 에러 설계
+
+**1. 필드 검증 실패:**
+```
 {
-  "code": "BAD_REQUEST",
-  "message": "invalid_request",
+  "code": "RESUME_CAREER_END_DATE_INVALID",
+  "message": "end date must be after start date",
   "data": {
-    "field": "end_date",
-    "reason": "end_date_must_be_after_start_date"
+    "field": "careers[0].end_date"
   }
 }
 
-// ❌ Bad
+
 {
-  "code": "ERROR",
-  "message": "error",
+  "code": "MESSAGE_CONTENT_TOO_LONG",
+  "message": "message content is too long",
   "data": null
 }
+
 ```
 
-**2. data 필드 활용:**
-- 단순 에러: `data: null`
-- 추가 정보 필요: `data: { field, reason }`
-- 비즈니스 로직: `data: { max_limit, current_status }`
-
-### 5.4 비즈니스 에러
-
-**커스텀 에러 코드:**
-```json
+**2. 필수 필드 누락:**
+```
 {
-  "code": "CONFLICT",
-  "message": "resume_limit_exceeded",
+  "code": "AI_CHAT_PURPOSE_REQUIRED",
+  "message": "purpose is required",
+  "data": null
+}
+
+
+{
+  "code": "NICKNAME_EMPTY",
+  "message": "nickname is empty",
+  "data": null
+}
+
+```
+**3. 형식 또는 값 오류:**
+```
+{
+  "code": "EMAIL_FORMAT_INVALID",
+  "message": "invalid email format",
+  "data": null
+}
+
+
+
+{
+  "code": "JOB_NOT_FOUND",
+  "message": "job not found",
   "data": {
-    "max_limit": 10
+    "job_id": 999
   }
 }
+
 ```
 
-**설계 근거:**
-- HTTP 상태 코드만으로 부족한 비즈니스 에러
-- 클라이언트가 적절히 대응 가능
-- 다국어 메시지 처리 용이
+### 5.4 인증 / 인가 에러 (401 / 403)
 
+**인증 실패(401):**
+```
+{
+  "code": "AUTH_UNAUTHORIZED",
+  "message": "unauthorized",
+  "data": null
+}
+
+{
+  "code": "AUTH_TOKEN_EXPIRED",
+  "message": "auth_token_expired",
+  "data": null
+}
+
+
+```
+
+**권한 없음(403):**
+```
+{
+  "code": "FORBIDDEN",
+  "message": "forbidden",
+  "data": null
+}
+
+```
+
+**리소스 조회 실패(404):**
+```
+{
+  "code": "USER_NOT_FOUND",
+  "message": "user_not_found",
+  "data": null
+}
+
+
+{
+  "code": "AI_CHAT_NOT_FOUND",
+  "message": "ai chat not found",
+  "data": null
+}
+
+```
+### 5.6 비즈니스 충돌 에러(409 Conflict)
+**리소스 조회 실패(404):**
+```
+{
+  "code": "RESUME_LIMIT_EXCEEDED",
+  "message": "resume count exceeds maximum",
+  "data": null
+}
+
+
+
+{
+  "code": "CHAT_REQUEST_ALREADY_EXISTS",
+  "message": "chat_request_already_exists",
+  "data": null
+}
+
+
+{
+  "code": "REPORT_ALREADY_PROCESSING",
+  "message": "report generation already in progress",
+  "data": {
+    "report_id": 1
+  }
+}
+
+
+```
+
+
+### 5.7 외부 시스템 / 서버 오류(5xx)
+**서버 내부 오류(500):**
+```
+{
+  "code": "INTERNAL_SERVER_ERROR",
+  "message": "server_error",
+  "data": null
+}
+
+```
+**AI 서버 오류(500):**
+```
+{
+  "code": "INTERNAL_SERVER_ERROR",
+  "message": "ai_server_error",
+  "data": null
+}
+
+```
+
+
+### 5.8 에러 코드 설계 원칙
+1. 에러 코드는 의미 있는 문자열로 정의한다
+- BAD_REQUEST ❌
+- RESUME_LIMIT_EXCEEDED ✅
+2. 하나의 에러는 하나의 명확한 책임을 가진다
+- 필드 오류
+- 상태 충돌
+- 권한 문제
+3. 프론트엔드는 code 기준으로만 분기한다
+- message는 사용자 메시지 또는 로그용
+4. data는 선택 사항
+- 단순 에러: null
+- 추가 정보 필요 시에만 사용
 ---
 
 ## 6. 페이지네이션 설계
@@ -959,14 +1047,17 @@ Body: {
 ---
 
 ### 11.8 BAD_REQUEST 에러 명세 정리
+**원칙:**
+- BAD_REQUEST는 HTTP Status 용어일 뿐
+- code는 반드시 **구체적인 의미를 가진 상수**를 사용한다
+
 **표준 형식:**
 ```json
 {
-  "code": "BAD_REQUEST",
-  "message": "invalid_request",
+  "code": "RESUME_CAREER_END_DATE_INVALID",
+  "message": "end date must be after start date",
   "data": {
-    "field": "careers[0].end_date",
-    "reason": "end_date_must_be_after_start_date"
+    "field": "careers[0].end_date"
   }
 }
 ```
