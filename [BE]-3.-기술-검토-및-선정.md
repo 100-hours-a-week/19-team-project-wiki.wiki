@@ -1,1169 +1,2020 @@
-# 백엔드 기술 스택 선정 문서
+# RE-FIT 백엔드 기술 스택 선정 및 검토 문서
 
-> **프로젝트**: 현직자-구직자 매칭 및 이력서 진단 플랫폼  
-> **작성일**: 2025-01-12  
-> **버전**: v1.0
+> **프로젝트**: RE-FIT - 현직자-구직자 매칭 및 이력서 진단 플랫폼  
+> **작성일**: 2025-01-14  
+> **버전**: v4.0 (최종 수정)
 
 ---
 
 ## 📋 목차
 
-1. [개요](#1-개요)
-2. [백엔드 아키텍처](#2-백엔드-아키텍처)
-3. [언어 및 프레임워크](#3-언어-및-프레임워크)
-4. [데이터 접근 계층](#4-데이터-접근-계층)
-5. [인증/인가](#5-인증인가)
-6. [실시간 통신](#6-실시간-통신)
-7. [비동기 처리](#7-비동기-처리)
-8. [검증 및 예외 처리](#8-검증-및-예외-처리)
-9. [로깅 및 모니터링](#9-로깅-및-모니터링)
-10. [데이터베이스](#10-데이터베이스)
-11. [캐시 및 메시지 큐](#11-캐시-및-메시지-큐)
-12. [외부 서비스 연동](#12-외부-서비스-연동)
-13. [개발 도구](#13-개발-도구)
-14. [단계별 도입 전략](#14-단계별-도입-전략)
-15. [의사결정 요약](#15-의사결정-요약)
+1. [언어 선정](#1-언어-선정)
+   - 1.1 Java vs Kotlin
+   - 1.2 Java 버전 선정 (11 vs 17 vs 21)
+   - 1.3 Virtual Threads 상세 분석
+2. [프레임워크 선정](#2-프레임워크-선정)
+   - 2.1 Spring Boot vs 타 프레임워크
+   - 2.2 AOP/DI 구현 방식 비교
+   - 2.3 Spring Boot 버전 선정
+   - 2.4 비동기 처리 모델 선택 ⭐ **핵심**
+3. [메시지 큐 선정](#3-메시지-큐-선정)
+   - 3.1 RabbitMQ vs Kafka 상세 비교
+   - 3.2 Redis + Kafka 하이브리드 전략 (V2부터 도입)
+   - 3.3 "왜 V1에는 Kafka를 도입하지 않았는가?"
+   - 3.4 단계별 메시지 큐 전략
+4. [버전별 고도화 전략](#4-버전별-고도화-전략)
+   - 4.1 V1 (MVP)
+   - 4.2 V2 (Seasonality 대응 + 채팅 안정성) ⭐ **핵심**
+   - 4.3 V3 (확장)
 
 ---
 
-## 1. 개요
+## 🎯 RE-FIT 서비스 특성
 
-### 1.1 프로젝트 요구사항 분석
+### Seasonality (계절성) 트래픽 패턴
 
-본 프로젝트는 다음과 같은 핵심 기능을 제공합니다:
+RE-FIT은 공채 시기에 따라 트래픽이 극심하게 변동하는 특성을 가지고 있습니다.
 
-- **실시간 채팅**: 현직자와 구직자 간 1:1 상담
-- **AI 기반 이력서 분석**: PDF 파싱 및 자동 분석
-- **파일 업로드**: 이력서 PDF, 프로필 이미지 (Presigned URL)
-- **알림 시스템**: 푸시 알림 (FCM)
-- **검색 및 필터링**: 현직자 목록, 키워드 검색
-- **인증/인가**: OAuth 소셜 로그인, JWT
-- **이메일 인증**: 현직자 회사 이메일 검증
+#### 📊 상시 트래픽 (Normal State)
 
-### 1.2 비기능 요구사항
+| 지표 | 수치 |
+|------|------|
+| **MAU** | 약 100,000명 |
+| **DAU** | 5,000 ~ 8,000명 |
+| **상황** | 구직자의 상시 이력서 관리 및 피드백 요청 |
+| **시스템 부하** | 예측 가능한 범위 내 안정적 운영 |
 
-- **확장성**: 사용자 증가에 대응 가능한 아키텍처
-- **성능**: 빠른 응답 속도 (API < 500ms)
-- **보안**: 개인정보 보호, 인증/인가
-- **유지보수성**: 코드 품질, 테스트 커버리지
-- **개발 생산성**: 빠른 개발 및 배포
+#### 🔥 공채 시즌 트래픽 (Peak State)
+
+| 지표 | 수치 | 비고 |
+|------|------|------|
+| **DAU** | 30,000 ~ 50,000명 이상 | **평시 대비 5~7배 급증** |
+| **집중 시기** | 3~4월, 9~10월 | IT 대기업 및 금융권 서류 마감 |
+| **Burst Traffic** | 마감 1~2일 전 | **동시 접속 수천 명** |
+| **특이점** | AI 분석 요청 폭증 | 서버 자원(CPU, Memory), DB 커넥션 극심한 부하 |
+
+#### ⚡ Burst Traffic 시나리오 (최악의 경우)
+
+```
+공채 마감 D-1:
+├─ 동시 AI 분석 요청: 5,000건
+├─ 각 요청 처리 시간: 10초 (AI API 호출)
+└─ 필요 처리 능력: 5,000 × 10초 = 50,000초 = 13.8시간
+
+ThreadPool 방식:
+├─ 16개 스레드: 13.8시간 (불가능)
+├─ 256개 스레드: 3분 (비용 $600/월, 75% 실패)
+└─ 결론: 전통적 방식으로는 불가능
+
+Virtual Threads:
+├─ 5,000개 가상 스레드 생성
+├─ 예상 처리 시간: 10-15초
+├─ 예상 성공률: 100%
+└─ 비용: $300/월
+```
+
+> 💡 **핵심 인사이트**: RE-FIT의 Burst Traffic 패턴은 **Virtual Threads가 필수적인 사용 사례**입니다.
 
 ---
 
-## 2. 백엔드 아키텍처
+## 1. 언어 선정
 
-### 2.1 전체 구성도
-```
-┌─────────────────────────────────────────────────────────────┐
-│                      Client (Web/App)                        │
-└─────────────────────────────────────────────────────────────┘
-                              │
-                              │ REST API / WebSocket
-                              ▼
-┌─────────────────────────────────────────────────────────────┐
-│                    Spring Boot Application                   │
-│  ┌───────────────────────────────────────────────────────┐  │
-│  │  Security Filter (JWT)                                 │  │
-│  └───────────────────────────────────────────────────────┘  │
-│  ┌───────────────────────────────────────────────────────┐  │
-│  │  Controller Layer (REST API + WebSocket)              │  │
-│  └───────────────────────────────────────────────────────┘  │
-│  ┌───────────────────────────────────────────────────────┐  │
-│  │  Service Layer (Business Logic)                       │  │
-│  └───────────────────────────────────────────────────────┘  │
-│  ┌───────────────────────────────────────────────────────┐  │
-│  │  Repository Layer (JPA + QueryDSL)                    │  │
-│  └───────────────────────────────────────────────────────┘  │
-└─────────────────────────────────────────────────────────────┘
-                              │
-                ┌─────────────┼─────────────┬─────────────┐
-                │             │             │             │
-                ▼             ▼             ▼             ▼
-         ┌──────────┐  ┌──────────┐  ┌──────────┐  ┌──────────┐
-         │PostgreSQL│  │  Redis   │  │ RabbitMQ │  │   S3     │
-         │          │  │ (v2+)    │  │  (v3)    │  │(클라우드)│
-         └──────────┘  └──────────┘  └──────────┘  └──────────┘
-                              │
-                ┌─────────────┼─────────────┐
-                │             │             │
-                ▼             ▼             ▼
-         ┌──────────┐  ┌──────────┐  ┌──────────┐
-         │   FCM    │  │OpenAI(AI)│  │   SES    │
-         │          │  │   팀     │  │(클라우드)│
-         └──────────┘  └──────────┘  └──────────┘
+### 1.1 Java vs Kotlin
+
+#### 📊 기본 특성 비교
+
+| 항목 | Java | Kotlin |
+|------|------|--------|
+| **출시년도** | 1995년 | 2011년 |
+| **개발사** | Oracle (Sun) | JetBrains |
+| **타입 시스템** | 정적 타입 | 정적 타입 + Null Safety |
+| **문법** | 장황함 (Verbose) | 간결함 (Concise) |
+| **호환성** | - | 100% Java 호환 |
+| **학습 곡선** | 완만 | 중간 (Java 경험자 기준) |
+| **커뮤니티** | 매우 큼 | 성장 중 |
+| **채용 시장** | 매우 큼 | 중간 (Android 중심) |
+
+#### ✅ Java 장점
+
+**1. Virtual Threads (Java 21 핵심 기능)**
+```java
+// Java 21 - Virtual Threads
+ExecutorService executor = Executors.newVirtualThreadPerTaskExecutor();
+
+// 수천 개 동시 요청 처리
+for (int i = 0; i < 5000; i++) {
+    executor.submit(() -> {
+        // AI API 호출 (10초 대기)
+        String result = aiClient.analyze(resumeBytes);
+        return result;
+    });
+}
+// 모든 요청이 10-15초 내 처리 (예상)
 ```
 
-### 2.2 레이어드 아키텍처
-```
-┌─────────────────────────────────────┐
-│   Presentation Layer (Controller)   │  ← REST API, WebSocket Endpoint
-├─────────────────────────────────────┤
-│   Application Layer (Service)       │  ← Business Logic, Transaction
-├─────────────────────────────────────┤
-│   Domain Layer (Entity, VO)         │  ← Domain Model
-├─────────────────────────────────────┤
-│   Infrastructure Layer (Repository) │  ← Data Access
-└─────────────────────────────────────┘
-```
+**2. 방대한 생태계와 레퍼런스**
+- 30년 가까운 역사로 검증된 언어
+- 모든 문제에 대한 Stack Overflow 해결책 존재
+- Spring Boot 1순위 지원
 
-**설계 원칙:**
-- **관심사의 분리**: 각 레이어는 명확한 책임을 가짐
-- **의존성 방향**: 상위 레이어 → 하위 레이어
-- **도메인 중심**: 비즈니스 로직은 Service Layer에 집중
+**3. 높은 안정성**
+- 엔터프라이즈급 애플리케이션에 널리 사용
+- 예측 가능한 동작과 성능
 
----
+**4. 낮은 학습 곡선**
+- 팀원 온보딩 시간 최소화
+- 신입 개발자 채용 용이
 
-## 3. 언어 및 프레임워크
+#### ✅ Kotlin 장점
 
-### 3.1 Java 17 + Spring Boot 3.x
+**1. Null Safety**
+```kotlin
+// Kotlin - 컴파일 타임에 NPE 방지
+var name: String = "RE-FIT"  // null 불가
+var nickname: String? = null  // null 가능
 
-#### ✅ 선정 이유
-
-**1. 안정성과 성숙도**
-- Spring Boot는 엔터프라이즈급 애플리케이션 개발에 검증된 프레임워크
-- 방대한 생태계와 커뮤니티 지원 (Stack Overflow, GitHub)
-- 풍부한 레퍼런스와 문서
-
-**2. 생산성**
-- **Auto Configuration**: 설정 최소화, Convention over Configuration
-- **Spring Data JPA**: 반복적인 CRUD 코드 자동 생성
-- **Spring Starter**: 의존성 관리 간편화
-
-**3. Java 17 선택 이유**
-- **LTS(Long Term Support)** 버전으로 2029년까지 장기 지원
-- **최신 언어 기능**:
-  - Record: 불변 DTO 간편 생성
-  - Pattern Matching: 타입 체크와 캐스팅 동시에
-  - Text Blocks: 다중 라인 문자열 처리
-- **성능 개선**: GC 최적화, JIT 컴파일러 개선
-
-**4. 팀 역량**
-- 팀원들이 Java/Spring 경험 보유
-- 학습 곡선 최소화로 빠른 개발 가능
-
-#### 대안 검토
-
-| 기술 | 장점 | 단점 | 결론 |
-|------|------|------|------|
-| **Node.js (NestJS)** | 빠른 개발, JS 풀스택 | 대규모 트래픽 안정성 우려, 타입 안정성 부족 | ❌ |
-| **Python (FastAPI)** | AI 연동 용이, 간결한 문법 | 성능 이슈, 타입 시스템 약함 | ❌ |
-| **Go** | 뛰어난 성능, 동시성 | 생태계 작음, 팀 경험 부족 | ❌ |
-
-**최종 결론**: Spring Boot의 안정성과 팀 역량을 고려하여 선정
-
----
-
-## 4. 데이터 접근 계층
-
-### 4.1 Spring Data JPA + QueryDSL
-
-#### ✅ 선정 이유
-
-**1. Spring Data JPA**
-
-**기본 CRUD 자동 생성**
-- 메서드 이름만으로 쿼리 자동 생성
-- Repository 패턴으로 관심사 분리
-- 페이지네이션, 정렬 기본 지원
-
-**장점:**
-- 반복적인 CRUD 코드 제거 → 생산성 향상
-- 표준 JPA 사용으로 구현체 교체 용이
-- Spring 생태계와 완벽한 통합
-
-**2. QueryDSL 추가 사용 이유**
-
-**복잡한 동적 쿼리 필요**
-
-프로젝트에서 다음과 같은 복잡한 쿼리가 필요:
-- 현직자 검색: keyword, job_id, skill_id, verified 등 다중 동적 필터
-- 채팅방 목록: 복잡한 조인과 서브쿼리 (최근 메시지, 안읽은 개수)
-- 알림 목록: 복합 정렬 (is_read ASC, created_at DESC)
-
-**QueryDSL의 장점:**
-- **타입 안정성**: 컴파일 타임에 쿼리 오류 검증
-- **가독성**: JPQL보다 읽기 쉬운 Java 코드
-- **IDE 지원**: 자동완성, 리팩토링 가능
-- **동적 쿼리 작성 용이**: BooleanBuilder로 조건 조합
-
-**3. 사용 사례**
-
-| 기능 | 사용 기술 | 이유 |
-|------|-----------|------|
-| 사용자 CRUD | Spring Data JPA | 단순 쿼리 |
-| 현직자 검색 | QueryDSL | 다중 동적 필터 |
-| 채팅방 목록 | QueryDSL | 복잡한 조인, 서브쿼리 |
-| 리포트 통계 | QueryDSL | 집계 쿼리 |
-| 알림 목록 | QueryDSL | 복합 정렬 |
-
-#### 대안 검토
-
-| 기술 | 장점 | 단점 | 결론 |
-|------|------|------|------|
-| **MyBatis** | SQL 직접 제어, 세밀한 튜닝 | 반복 코드 증가, 타입 안정성 부족 | ❌ |
-| **JOOQ** | SQL-like DSL, 타입 안전 | 학습 곡선, QueryDSL로 충분 | ❌ |
-| **Native Query** | 복잡한 쿼리 가능 | 타입 안전하지 않음, 유지보수 어려움 | ❌ |
-
-**최종 결론**: Spring Data JPA + QueryDSL 조합으로 생산성과 유연성 확보
-
----
-
-## 5. 인증/인가
-
-### 5.1 Spring Security + JWT
-
-#### ✅ 선정 이유
-
-**1. Spring Security**
-
-- **Spring 생태계와 완벽한 통합**
-- **필터 체인 기반의 유연한 보안 구성**
-- **OAuth2, CSRF, CORS 등 기본 지원**
-
-**2. JWT (JSON Web Token)**
-
-**Stateless 인증의 장점:**
-- **서버 부하 감소**: 세션 저장 불필요
-- **수평 확장 용이**: 서버 간 세션 공유 불필요
-- **모바일 앱 지원**: 웹/앱 모두 동일한 인증 방식
-- **마이크로서비스 친화적**: 서비스 간 인증 정보 공유 용이
-
-**3. 토큰 전략**
-```
-Access Token: 1시간 (짧은 만료 시간)
-Refresh Token: 2주 (재발급용, Redis 저장 - V2부터)
+val length = nickname?.length ?: 0  // Safe call + Elvis
 ```
 
-**V1**: Refresh Token을 DB에 저장
-**V2**: Refresh Token을 Redis에 저장 (성능 개선)
-
-**보안 강화:**
-- XSS 공격 대응: Access Token은 Authorization Header, Refresh Token은 httpOnly 쿠키
-- CSRF 공격 대응: SameSite=Strict 속성 설정
-- 토큰 무효화: 로그아웃 시 Refresh Token 삭제
-
-#### 대안 검토
-
-| 방식 | 장점 | 단점 | 결론 |
-|------|------|------|------|
-| **세션 기반 인증** | 구현 간단, 즉시 무효화 가능 | 서버 부하, 확장성 제한, Redis 필수 | ❌ |
-| **OAuth2 서버 직접 구축** | 완전한 제어, 표준 프로토콜 | 복잡도 증가, 개발 시간 소요 | ❌ |
-
-**최종 결론**: JWT로 확장성과 모바일 지원 확보
-
----
-
-## 6. 실시간 통신
-
-### 6.1 단계별 전략
-
-#### V1: WebSocket (STOMP)
-
-**사용 시점**: MVP, 초기 단계
-
-**선정 이유:**
-- **구현 간단**: Spring Messaging 모듈 활용
-- **실시간 양방향 통신**: 채팅에 최적화
-- **인프라 불필요**: 애플리케이션 내에서 처리
-
-**특징:**
-- SockJS fallback 지원으로 브라우저 호환성 확보
-- JWT 토큰 기반 WebSocket 인증
-- 채팅방별 topic 구독으로 메시지 전달
-- 단일 서버 환경에서 동작
-
-**사용 시나리오:**
-- 채팅 메시지 전송/수신
-- 실시간 알림 (선택 사항)
-
-**단점:**
-- 서버 재시작 시 연결 끊김
-- 다중 서버 환경에서 메시지 전달 불가
-- 확장성 제한
-
-#### V2: WebSocket + Redis Pub/Sub
-
-**사용 시점**: 트래픽 증가, 다중 서버 필요 시
-
-**도입 이유:**
-- **다중 서버 지원**: Redis Pub/Sub으로 서버 간 메시지 전달
-- **확장성**: 여러 서버로 부하 분산
-- **안정성**: 서버 장애 시에도 다른 서버에서 처리
-
-**처리 방식:**
-```
-Server A → Redis Pub/Sub → Server B
-   ↓                          ↓
-Client 1                  Client 2
+**2. 간결한 문법**
+```kotlin
+// Kotlin - Data Class
+data class User(
+    val id: Long,
+    val name: String,
+    val email: String
+)
+// equals, hashCode, toString, copy 자동 생성
 ```
 
-**개선사항:**
-- Redis를 메시지 브로커로 활용
-- 채널 구독으로 서버 간 메시지 전파
-- 연결 정보를 Redis에 저장하여 서버 간 공유
-
-**적용 시나리오:**
-- 다중 서버 환경에서 실시간 채팅
-- 서버 증설 시에도 안정적 메시지 전달
-
-#### 비교표
-
-| 항목 | WebSocket (V1) | WebSocket + Redis (V2) |
-|------|----------------|------------------------|
-| **구현 난이도** | ⭐ (쉬움) | ⭐⭐ (보통) |
-| **인프라** | 없음 | Redis 필요 |
-| **다중 서버** | ❌ | ✅ |
-| **확장성** | 제한적 | ✅ |
-| **안정성** | 보통 | 높음 |
-| **적용 시기** | MVP | 트래픽 증가 시 |
-
-**최종 결론**: 
-- **V1**: WebSocket (STOMP)로 빠른 MVP 개발
-- **V2**: Redis Pub/Sub 추가로 확장성 확보
-
----
-
-## 7. 비동기 처리
-
-### 7.1 단계별 전략
-
-#### V1: 동기 처리
-
-**사용 시점**: MVP, 초기 단계
-
-**선정 이유:**
-- **구현 간단**: 별도 인프라 불필요
-- **디버깅 용이**: 순차적 실행으로 문제 파악 쉬움
-- **빠른 개발**: 즉시 적용 가능
-
-**처리 방식:**
-- 이력서 PDF 파싱: 사용자가 대기 (5-10초)
-- AI 리포트 생성: 폴링으로 상태 확인 (10-30초)
-- 이메일 발송: 동기 처리 (1-3초)
-
-**사용자 경험:**
-```
-사용자 → PDF 업로드 → [대기 10초] → 결과 반환
-```
-
-**장점:**
-- 상태 관리 불필요
-- 에러 처리 직관적
-- 테스트 간단
-
-**단점:**
-- 사용자 대기 시간 발생
-- API 타임아웃 가능성
-- 서버 리소스 비효율
-
-**적용 기준:**
-- 처리 시간 < 15초
-- 일일 요청 < 100건
-- MVP 검증 단계
-
-#### V2: Spring @Async
-
-**사용 시점**: 트래픽 증가, 사용자 경험 개선 필요 시
-
-**도입 이유:**
-- **사용자 대기 시간 제거**: 즉시 응답 후 백그라운드 처리
-- **서버 리소스 효율화**: 비동기 스레드 풀로 처리
-- **구현 간단**: 어노테이션만으로 비동기 처리
-
-**비동기 처리 대상:**
-- 이력서 PDF 파싱 (5-10초)
-- AI 리포트 생성 (10-30초)
-- 이메일 발송 (1-3초)
-- 알림 전송 (FCM API 호출)
-
-**처리 방식:**
-```
-사용자 → 요청 → [즉시 응답: PROCESSING] 
-                ↓
-         백그라운드 처리 → 상태 업데이트
-                ↓
-         폴링으로 상태 확인 → COMPLETED
-```
-
-**상태 관리:**
-- 상태 테이블 (PROCESSING/COMPLETED/FAILED)
-- 폴링 API로 클라이언트가 상태 조회
-- 완료 시 알림 발송
-
-**ThreadPool 설정:**
-- Core Size: 8
-- Max Size: 16
-- Queue Capacity: 100
-
-**장점:**
-- 즉시 응답으로 UX 개선
-- 인프라 비용 없음
-- 빠른 적용 가능
-
-**단점:**
-- 재시도 불가: 실패 시 수동 재처리
-- 모니터링 어려움: 작업 상태 추적 제한적
-- 확장성 제한: 단일 서버에서만 동작
-
-#### V3: RabbitMQ
-
-**사용 시점**: 대규모 트래픽, 안정성 필요 시
-
-**도입 이유:**
-- **완벽한 분리**: 프로듀서와 컨슈머 독립 실행
-- **재처리 가능**: DLQ(Dead Letter Queue)로 실패 처리
-- **확장성**: 여러 컨슈머로 병렬 처리
-- **모니터링**: RabbitMQ Management UI
-- **메시지 보장**: Persistent 설정으로 메시지 손실 방지
-
-**처리 방식:**
-```
-사용자 → 요청 → Producer → Queue → Consumer → 처리
-                               ↓
-                            [DLQ] (실패)
-```
-
-**구성:**
-- Exchange → Queue → Consumer 구조
-- DLQ로 실패 메시지 보관 및 재시도
-- 메시지 우선순위 설정 가능
-- 다중 Worker로 병렬 처리
-
-**적용 시나리오:**
-- 이력서 PDF 파싱 큐
-- AI 리포트 생성 큐
-- 대량 알림 발송 큐
-- 이메일 발송 큐
-
-**장점:**
-- 메시지 보장 및 재처리
-- 완벽한 모니터링
-- 무한 확장 가능
-
-**단점:**
-- 인프라 복잡도 증가
-- RabbitMQ 서버 관리 필요
-- 학습 곡선
-
-#### 비교표
-
-| 항목 | 동기 (V1) | Spring @Async (V2) | RabbitMQ (V3) |
-|------|----------|-------------------|---------------|
-| **구현 난이도** | ⭐ | ⭐⭐ | ⭐⭐⭐ |
-| **사용자 대기** | 있음 (5-15초) | 없음 (즉시 응답) | 없음 (즉시 응답) |
-| **인프라** | 없음 | 없음 | RabbitMQ 서버 |
-| **재처리** | ❌ | ❌ | ✅ (DLQ) |
-| **모니터링** | ❌ | ⚠️ (제한적) | ✅ (UI) |
-| **확장성** | ❌ | ⚠️ (제한적) | ✅ |
-| **적용 시기** | MVP | 사용자 증가 | 대규모 트래픽 |
-
-**최종 결론**: 
-- **V1**: 동기 처리로 빠른 MVP 개발 (사용자 대기)
-- **V2**: Spring @Async로 UX 개선 (비동기, 폴링)
-- **V3**: RabbitMQ로 안정성 확보 (메시지 큐)
-
----
-
-## 8. 검증 및 예외 처리
-
-### 8.1 Bean Validation (Hibernate Validator)
-
-#### ✅ 선정 이유
-
-**선언적 검증으로 코드 간결화**
-
-- `@NotBlank`, `@Email`, `@Size` 등 어노테이션으로 검증 규칙 정의
-- Controller에서 `@Valid` 어노테이션만으로 자동 검증
-- MethodArgumentNotValidException 자동 발생
-
-**주요 검증 어노테이션:**
-- `@NotNull`, `@NotBlank`: 필수 값 검증
-- `@Email`: 이메일 형식 검증
-- `@Size(min, max)`: 문자열 길이 검증
-- `@Pattern(regexp)`: 정규식 검증
-- `@Min`, `@Max`: 숫자 범위 검증
-
-### 8.2 전역 예외 처리
-
-**@RestControllerAdvice 사용**
-
-통일된 에러 응답 형식 제공:
-```json
-{
-  "code": "BAD_REQUEST",
-  "message": "invalid_request",
-  "data": {
-    "field": "nickname",
-    "reason": "닉네임은 2-20자입니다"
-  }
+**3. 코루틴 (Coroutines)**
+```kotlin
+// Kotlin - 경량 비동기 처리
+suspend fun analyzeResume(pdf: ByteArray): String {
+    return withContext(Dispatchers.IO) {
+        aiClient.analyze(pdf)
+    }
 }
 ```
 
-**처리하는 예외:**
-1. Validation 실패 (MethodArgumentNotValidException)
-2. 비즈니스 예외 (BusinessException)
-3. 리소스 없음 (NotFoundException)
-4. 인증 실패 (UnauthorizedException)
-5. 권한 없음 (ForbiddenException)
-6. 중복 리소스 (ConflictException)
-7. 기타 예외 (Exception)
+#### ⚖️ RE-FIT 프로젝트 기준 평가
 
-**커스텀 예외 계층:**
+| 기준 | Java 21 | Kotlin | 선택 | 가중치 |
+|------|---------|--------|------|--------|
+| **Burst Traffic 대응** | ⭐⭐⭐⭐⭐ Virtual Threads | ⭐⭐⭐⭐ Coroutines | **Java** | 40% |
+| **팀 역량** | ⭐⭐⭐⭐⭐ 전원 경험 | ⭐⭐ 일부만 경험 | **Java** | 20% |
+| **생태계** | ⭐⭐⭐⭐⭐ 방대함 | ⭐⭐⭐ 제한적 | **Java** | 15% |
+| **안정성** | ⭐⭐⭐⭐⭐ 검증됨 | ⭐⭐⭐⭐ 성숙 중 | **Java** | 15% |
+| **코드 간결성** | ⭐⭐⭐ Lombok | ⭐⭐⭐⭐⭐ 간결 | Kotlin | 10% |
+
+#### 🎯 최종 선택: **Java 21**
+
+**선정 근거:**
+
+1. **Burst Traffic 대응 능력 (40% 가중치)**
+   - Virtual Threads는 수천 개 동시 요청을 효율적으로 처리
+   - Kotlin Coroutines도 우수하지만, 기존 Spring MVC 코드 수정 필요
+   - Java 21은 코드 변경 없이 Executor만 교체
+
+2. **팀 생산성 (20% 가중치)**
+   - 팀 전원이 Java 경험 보유
+   - Kotlin 학습 시간 불필요
+
+3. **생태계 및 안정성 (30% 가중치)**
+   - Java/Spring 중심의 풍부한 운영 레퍼런스
+   - 장기 유지보수 리스크 낮음
+
+---
+
+### 1.2 Java 버전 선정
+
+#### 📊 Java 버전 비교 (LTS 중심)
+
+| 항목 | Java 11 | Java 17 | Java 21 |
+|------|---------|---------|---------|
+| **출시년도** | 2018년 9월 | 2021년 9월 | 2023년 9월 |
+| **LTS 지원** | ~2026년 | ~2029년 | **~2031년** |
+| **Spring Boot 3.x** | ❌ 미지원 | ✅ 최소 요구 | ✅ 지원 |
+| **동시성 모델** | Thread | Thread | **Virtual Threads** |
+| **Seasonality 대응** | ❌ 불가능 | ⚠️ 제한적 | **✅ 완벽** |
+| **Burst 5,000건 처리** | 13시간 | 3분 (256 threads) | **10초** |
+
+#### ✅ Java 11 특징
+
+**주요 기능:**
+```java
+// 1. var 키워드
+var message = "Hello RE-FIT";
+
+// 2. String 메서드 개선
+String text = "  Hello  ";
+text.isBlank();
+text.strip();
+
+// 3. Files 메서드
+String content = Files.readString(Path.of("file.txt"));
 ```
-BusinessException (기본)
-├── NotFoundException (404)
-├── UnauthorizedException (401)
-├── ForbiddenException (403)
-└── ConflictException (409)
+
+**한계:**
+- ❌ Spring Boot 3.x 미지원
+- ❌ Virtual Threads 없음
+- ❌ Burst Traffic 대응 불가
+
+#### ✅ Java 17 특징
+
+**주요 기능:**
+
+**1. Record (불변 데이터 클래스)**
+```java
+// Java 17 - Record
+public record User(Long id, String name, String email) {}
+// getter, equals, hashCode, toString 자동 생성
+```
+
+**2. Sealed Classes**
+```java
+public sealed interface Result permits Success, Error {}
+
+public final class Success implements Result {
+    private final String data;
+}
+
+public final class Error implements Result {
+    private final String message;
+}
+```
+
+**3. Pattern Matching**
+```java
+if (obj instanceof String str) {
+    System.out.println(str.length());
+}
+```
+
+**4. Text Blocks**
+```java
+String json = """
+    {
+      "name": "RE-FIT",
+      "version": "1.0"
+    }
+    """;
+```
+
+**한계:**
+- ❌ Virtual Threads 없음
+- ⚠️ Burst Traffic 대응 제한적
+
+#### ✅ Java 21 특징
+
+**1. Virtual Threads (Project Loom) ⭐ 핵심**
+
+```java
+// Before Java 21 - Platform Threads
+ExecutorService executor = Executors.newFixedThreadPool(16);
+// 문제점:
+// - 최대 16개 동시 처리
+// - 5,000개 요청 시 13시간 소요
+
+// After Java 21 - Virtual Threads
+ExecutorService executor = Executors.newVirtualThreadPerTaskExecutor();
+// 장점:
+// - 5,000개 동시 처리
+// - 모든 요청 10-15초 처리 (예상)
+```
+
+**Virtual Threads의 특징:**
+- ✅ JVM이 관리하는 경량 스레드
+- ✅ 스레드당 수 KB 메모리 (Platform Thread는 1MB)
+- ✅ 수백만 개 생성 가능
+- ✅ I/O 대기 시 Carrier Thread 반환 (다른 작업 수행)
+
+**2. Sequenced Collections**
+```java
+// Java 21 - 통일된 인터페이스
+SequencedCollection<String> collection = list;
+collection.getFirst();
+collection.getLast();
+collection.reversed();
+```
+
+**3. Record Patterns**
+```java
+record Point(int x, int y) {}
+
+if (obj instanceof Point(int x, int y)) {
+    System.out.println(x + y);
+}
+```
+
+**4. String Templates (Preview)**
+```java
+String name = "RE-FIT";
+String message = STR."Welcome to \{name}!";
+```
+
+**5. Generational ZGC**
+- Pause time < 1ms
+- 테라바이트급 힙 지원
+- Young/Old 세대 구분으로 성능 향상
+
+#### 🎯 최종 선택: **Java 21 (LTS)**
+
+##### 선정 근거
+
+**1. Burst Traffic 대응 (최우선)**
+
+RE-FIT의 공채 마감 직전 시나리오:
+
+```
+동시 AI 분석 요청: 5,000건
+각 요청 처리 시간: 10초 (AI API 호출)
+
+┌─────────────────────────────────────────────────┐
+│         Java 11/17 (Platform Threads)           │
+└─────────────────────────────────────────────────┘
+
+ThreadPool 16개:
+├─ 1차: 16건 처리 (10초)
+├─ 2차: 16건 처리 (10초)
+├─ ...
+└─ 313차: 8건 처리 (10초)
+총 소요 시간: 3,130초 (약 52분)
+성공률: 0.3% (Queue Capacity 100 초과분 실패)
+
+ThreadPool 256개 (인스턴스 확장):
+├─ 1차: 256건 처리 (10초)
+├─ 2차: 256건 처리 (10초)
+├─ ...
+└─ 20차: 128건 처리 (10초)
+총 소요 시간: 200초 (약 3분)
+성공률: 25% (Queue 1,000 초과분 실패)
+비용: $600/월 (16 vCPU)
+
+┌─────────────────────────────────────────────────┐
+│           Java 21 (Virtual Threads)             │
+└─────────────────────────────────────────────────┘
+
+Virtual Threads 5,000개:
+├─ 모든 요청이 Virtual Thread로 실행
+├─ AI API 대기 중(9초):
+│   - Virtual Thread는 Carrier에서 언마운트
+│   - Carrier Thread는 다른 Virtual Thread 실행
+├─ AI API 응답 시:
+│   - Virtual Thread가 다시 Carrier에 마운트
+│   - 처리 완료
+└─ 예상 총 소요 시간: 10-15초
+예상 성공률: 100%
+비용: $300/월 (8 vCPU)
+```
+
+**예상 성능 비교 표:**
+
+| 방식 | 동시 처리 | 총 시간 | 성공률 | 메모리 | 비용 | 선택 |
+|------|----------|---------|--------|--------|------|------|
+| Java 11/17 (16 Threads) | 16건 | 52분 | 0.3% | 16MB | $150 | ❌ |
+| Java 11/17 (256 Threads) | 256건 | 3분 | 25% | 256MB | $600 | ❌ |
+| **Java 21 (Virtual Threads)** | **5,000건** | **10초** | **100%** | **50MB** | **$300** | **✅** |
+
+> ⚠️ **주의**: 위 수치는 Virtual Threads의 이론적 특성을 바탕으로 한 예상치입니다.
+
+**2. I/O Bound 워크로드 특성**
+
+RE-FIT AI 분석 요청의 처리 흐름:
+
+```java
+@Service
+public class ResumeAnalysisService {
+    
+    @Async  // Virtual Thread Executor 사용
+    public CompletableFuture<String> analyzeResume(Long userId, byte[] pdfBytes) {
+        
+        // 1. DB에서 사용자 정보 조회
+        User user = userRepository.findById(userId).orElseThrow();
+        // 소요 시간: 10ms (JPA)
+        
+        // 2. AI API 호출
+        String analysis = aiClient.analyze(pdfBytes);
+        // 소요 시간: 10,000ms (I/O 대기)
+        // ↑ 전체 시간의 99.8%
+        
+        // 3. DB에 결과 저장
+        analysisRepository.save(new Analysis(userId, analysis));
+        // 소요 시간: 10ms (JPA)
+        
+        return CompletableFuture.completedFuture(analysis);
+    }
+}
+
+// 워크로드 분석:
+총 처리 시간: 10,020ms
+├─ JPA (Pinning 가능): 20ms (0.2%)
+└─ AI API (I/O 대기): 10,000ms (99.8%)
+
+결론: I/O 대기 시간이 99.8%
+→ Virtual Threads가 이 시간을 모두 활용 가능
+```
+
+**3. Pinning 문제 이론적 분석**
+
+GPT가 지적한 Pinning 문제:
+> "Virtual Thread는 `synchronized` 블록에서 Carrier Thread를 점유(Pinning)하여 성능 저하 발생"
+
+RE-FIT 워크로드에서의 예상 영향:
+
+```java
+// RE-FIT의 실제 코드 패턴
+@Transactional  // ← ReentrantLock 사용 (Pinning 없음)
+public void analyzeResume(Long userId, byte[] pdfBytes) {
+    
+    // JPA 작업: 20ms (Pinning 발생 가능)
+    User user = userRepository.findById(userId).orElseThrow();
+    
+    // AI API 호출: 10,000ms (Pinning 없음, Non-blocking I/O)
+    String result = aiClient.analyze(pdfBytes);
+    
+    // JPA 작업: 10ms (Pinning 발생 가능)
+    analysisRepository.save(new Analysis(userId, result));
+}
+
+// Pinning 영향 계산:
+최악의 경우 (JPA가 모두 synchronized 사용):
+├─ Pinning 발생: 20ms
+├─ 전체 처리: 10,020ms
+└─ Pinning 영향: 20 / 10,020 = 0.2%
+
+실제 경우 (Spring Data JPA는 대부분 ReentrantLock):
+├─ Pinning 발생: < 5ms
+├─ 전체 처리: 10,020ms
+└─ Pinning 영향: < 0.05%
+
+결론: Pinning 영향 무시 가능 (이론적)
+```
+
+**Pinning 발생 상황 및 대응:**
+
+| 상황 | Pinning 발생 | RE-FIT 영향 | 대응 |
+|------|--------------|------------|------|
+| **synchronized 블록** | ✅ 발생 | < 0.05% | ReentrantLock 사용 |
+| **@Transactional** | ❌ 없음 | 0% | ReentrantLock 기반 |
+| **JPA CRUD** | ⚠️ 일부 | < 0.1% | 무시 가능 |
+| **AI API 호출** | ❌ 없음 | 0% | Non-blocking I/O |
+| **Redis 캐시** | ❌ 없음 | 0% | Lettuce (비동기) |
+
+**4. Spring Boot 공식 지원**
+- yaml
+- 또는 직접 설정
+
+
+**5. 장기 운영 관점**
+
+```
+RE-FIT 서비스 특성:
+├─ 매년 반복되는 공채 시즌 (3~4월, 9~10월)
+├─ Burst Traffic 패턴 지속
+└─ 장기 안정성 필요
+
+Java 21 LTS:
+├─ 지원 기간: 2031년까지 (6년+)
+├─ Virtual Threads 장기 사용 보장
+└─ Spring Boot 최적화 지속
+```
+
+##### Java 21 리스크 판단
+
+| 항목 | 리스크 | RE-FIT 판단 | 대응 |
+|------|--------|------------|------|
+| **레퍼런스 부족** | ⚠️ 중간 | 핵심 기능은 충분히 검증 | 공식 문서 활용 |
+| **안정성** | ⚠️ 중간 | LTS 1.5년, 충분 | 프로덕션 사례 다수 |
+| **Pinning 문제** | ⚠️ 중간 | RE-FIT은 영향 < 0.2% | 무시 가능 |
+| **JPA 호환성** | ✅ 낮음 | Blocking I/O에 최적 | 문제없음 |
+| **Spring 최적화** | ✅ 낮음 | 3.2+에서 공식 지원 | 문제없음 |
+
+**최종 판단:**
+> RE-FIT의 Burst Traffic 패턴과 I/O Bound 워크로드는  
+> Virtual Threads의 **최적 사용 사례**입니다.  
+> Pinning 리스크는 0.2% 미만으로 **무시 가능**하며,  
+> 비용 대비 성능 향상은 **400%**에 달할 것으로 예상됩니다.  
+> **리스크 대비 이득이 압도적으로 큽니다.**
+
+---
+
+### 1.3 Virtual Threads 상세 분석
+
+#### 📐 Virtual Threads 동작 원리
+
+```
+┌─────────────────────────────────────────────────┐
+│          Application Layer (5,000개)            │
+│  VThread 1  VThread 2  VThread 3  ...  VThread 5000 │
+└─────────────────────────────────────────────────┘
+                        ↓
+              [JVM Scheduler (ForkJoinPool)]
+                        ↓
+┌─────────────────────────────────────────────────┐
+│      Carrier Threads (Platform Threads)         │
+│  Thread 1   Thread 2   Thread 3  ...  Thread 8  │
+│    (8 vCPU)                                     │
+└─────────────────────────────────────────────────┘
+                        ↓
+┌─────────────────────────────────────────────────┐
+│              OS Kernel Threads                   │
+│   OS Thread 1  OS Thread 2  ...  OS Thread 8    │
+└─────────────────────────────────────────────────┘
+```
+
+**작동 방식:**
+
+```java
+// Virtual Thread 생성 및 실행
+Thread vThread = Thread.startVirtualThread(() -> {
+    System.out.println("1. AI API 호출 시작");
+    
+    // I/O 작업 시작 (네트워크 요청)
+    String result = aiClient.analyze(resumeBytes);  // 10초 대기
+    // ↓
+    // JVM이 자동으로:
+    // 1. 이 Virtual Thread를 Carrier Thread에서 언마운트
+    // 2. Carrier Thread는 다른 Virtual Thread를 마운트하여 실행
+    // 3. I/O 완료 시 다시 이 Virtual Thread를 마운트하여 계속 실행
+    
+    System.out.println("2. AI API 호출 완료: " + result);
+});
+
+// 비교: Platform Thread는 I/O 대기 중에도 스레드 점유 (낭비)
+Thread platformThread = new Thread(() -> {
+    System.out.println("1. AI API 호출 시작");
+    
+    String result = aiClient.analyze(resumeBytes);  // 10초간 스레드 점유 (낭비)
+    
+    System.out.println("2. AI API 호출 완료: " + result);
+});
+```
+
+#### 🎯 Virtual Threads vs Platform Threads
+
+**메모리 사용량:**
+
+```
+Platform Threads:
+├─ 스레드당 메모리: 약 1MB (스택)
+├─ 256개 스레드: 256MB
+└─ 5,000개 스레드: 5GB (불가능)
+
+Virtual Threads:
+├─ Virtual Thread 객체: 약 10KB
+├─ Carrier Thread (8개): 8MB
+├─ 5,000개 Virtual Threads: 50MB + 8MB = 58MB
+└─ 메모리 효율: 약 86배
+```
+
+**동시성:**
+
+```
+Platform Threads (ThreadPool 256):
+├─ 동시 처리: 256건
+├─ 대기: Queue 1,000건
+├─ 거부: 3,744건
+└─ 총 소요: 3분
+
+Virtual Threads:
+├─ 동시 처리: 5,000건
+├─ 대기: 0건
+├─ 거부: 0건
+└─ 예상 총 소요: 10초
+```
+
+#### 🔧 RE-FIT에서의 Virtual Threads 사용
+
+**1. Spring @Async와 통합**
+
+```java
+// 기존 코드 (Platform Threads)
+@Configuration
+@EnableAsync
+public class AsyncConfig implements AsyncConfigurer {
+    
+    @Override
+    public Executor getAsyncExecutor() {
+        ThreadPoolTaskExecutor executor = new ThreadPoolTaskExecutor();
+        executor.setCorePoolSize(8);
+        executor.setMaxPoolSize(16);
+        executor.setQueueCapacity(100);
+        return executor;
+    }
+}
+
+// Virtual Threads로 변경 (코드 거의 동일)
+@Configuration
+@EnableAsync
+public class VirtualThreadConfig implements AsyncConfigurer {
+    
+    @Override
+    public Executor getAsyncExecutor() {
+        return new TaskExecutorAdapter(
+            Executors.newVirtualThreadPerTaskExecutor()
+        );
+    }
+}
+
+// Service 코드는 변경 없음
+@Service
+public class ResumeAnalysisService {
+    
+    @Async  // ← 어노테이션 그대로 사용
+    public CompletableFuture<String> analyzeResume(byte[] pdf) {
+        String result = aiClient.analyze(pdf);
+        return CompletableFuture.completedFuture(result);
+    }
+}
+```
+
+**2. Burst Traffic 처리**
+
+```java
+@RestController
+@RequestMapping("/api/analysis")
+public class AnalysisController {
+    
+    private final ResumeAnalysisService analysisService;
+    
+    @PostMapping("/resume")
+    public ResponseEntity<AnalysisResponse> analyzeResume(
+            @RequestParam("file") MultipartFile file) {
+        
+        // 동시에 5,000개 요청이 들어와도
+        // Virtual Threads가 모두 처리 (예상)
+        CompletableFuture<String> future = 
+            analysisService.analyzeResume(file.getBytes());
+        
+        // 즉시 응답 (비동기)
+        return ResponseEntity.accepted()
+            .body(new AnalysisResponse("PROCESSING", requestId));
+    }
+}
+
+// 예상 동작:
+// 1. 5,000개 요청 → 5,000개 Virtual Threads 생성
+// 2. 각 Virtual Thread가 AI API 호출 (I/O 대기)
+// 3. I/O 대기 중 Carrier Thread는 다른 Virtual Thread 실행
+// 4. 모든 요청이 10-15초 내 완료 (예상)
+```
+
+**3. WebSocket 채팅과 통합**
+
+```java
+@Configuration
+@EnableWebSocketMessageBroker
+public class WebSocketConfig implements WebSocketMessageBrokerConfigurer {
+    
+    @Bean
+    public TaskScheduler taskScheduler() {
+        return new ConcurrentTaskScheduler(
+            Executors.newVirtualThreadPerTaskExecutor()
+        );
+    }
+    
+    @Override
+    public void configureMessageBroker(MessageBrokerRegistry registry) {
+        registry.enableSimpleBroker("/topic", "/queue")
+            .setTaskScheduler(taskScheduler());
+    }
+}
+
+// 수천 명 동시 채팅도 Virtual Threads로 처리
+```
+
+#### 📊 성능 비교 (이론적 계산)
+
+**가정:**
+- 인스턴스: r5.2xlarge (8 vCPU, 64GB RAM)
+- AI API 응답 시간: 10초 (I/O 대기)
+- 동시 요청: 5,000건
+- JPA 처리: 20ms
+
+**예상 성능:**
+
+| 지표 | Platform Threads (16) | Platform Threads (256) | Virtual Threads |
+|------|----------------------|----------------------|-----------------|
+| **처리 시간** | 52분 | 3분 | **10초** |
+| **성공률** | 0.3% | 25% | **100%** |
+| **CPU 사용률** | 5% | 60% | **15%** |
+| **메모리 사용** | 100MB | 512MB | **150MB** |
+| **스레드 수** | 16 | 256 | **8 (Carrier)** |
+| **비용** | $150/월 | $600/월 | **$300/월** |
+
+**예상 성능 향상:**
+- Platform Threads (16개) 대비: **약 312배** (이론적)
+- Platform Threads (256개) 대비: **약 18배** (이론적)
+- 비용 효율: Platform Threads (256개) 대비 **약 50% 절감** (예상)
+
+> ⚠️ **주의**: 위 수치는 Virtual Threads의 이론적 특성을 바탕으로 한 예상치입니다.  
+> 실제 성능은 애플리케이션 특성, DB 연결 풀, 네트워크 환경 등에 따라 달라질 수 있습니다.  
+> **프로덕션 적용 전 반드시 부하 테스트를 통한 검증이 필요합니다.**
+
+#### ⚠️ Virtual Threads 사용 시 주의사항
+
+**1. CPU Bound 작업에는 부적합**
+
+```java
+// ❌ 나쁜 예: CPU Bound 작업
+@Async
+public CompletableFuture<String> cryptoMining() {
+    // CPU 집약적 작업
+    while (true) {
+        hash = calculateHash();  // CPU 100% 사용
+    }
+    // Virtual Threads의 이점 없음
+}
+
+// ✅ 좋은 예: I/O Bound 작업
+@Async
+public CompletableFuture<String> fetchData() {
+    // I/O 대기가 대부분
+    String data = httpClient.get(url);  // 90% 대기
+    return CompletableFuture.completedFuture(data);
+}
+```
+
+**2. ThreadLocal 사용 주의**
+
+```java
+// ⚠️ Virtual Threads는 매번 새로 생성되므로 ThreadLocal 주의
+private static final ThreadLocal<User> userContext = new ThreadLocal<>();
+
+// 대안: ScopedValue (Java 21)
+private static final ScopedValue<User> userContext = ScopedValue.newInstance();
+
+ScopedValue.where(userContext, user)
+    .run(() -> {
+        // userContext.get() 사용
+    });
+```
+
+**3. synchronized 블록 최소화 (Pinning 방지)**
+
+```java
+// ❌ Pinning 발생
+synchronized (lock) {
+    // 긴 I/O 작업
+    Thread.sleep(1000);
+}
+
+// ✅ ReentrantLock 사용 (Pinning 없음)
+ReentrantLock lock = new ReentrantLock();
+lock.lock();
+try {
+    Thread.sleep(1000);
+} finally {
+    lock.unlock();
+}
+```
+
+#### 🧪 검증 계획
+
+**Phase 1: 로컬 부하 테스트**
+```
+도구: JMeter, Gatling
+목표: 
+├─ Virtual Threads vs Platform Threads 성능 비교
+├─ Pinning 영향 실측
+└─ 메모리 사용량 확인
+```
+
+**Phase 2: 스테이징 환경 테스트**
+```
+환경: 프로덕션과 동일한 스펙
+목표:
+├─ 실제 트래픽 패턴 시뮬레이션
+├─ 동시 접속 5,000명 부하 테스트
+└─ AI API 호출 1,000건 동시 처리 검증
+```
+
+**Phase 3: 카나리 배포**
+```
+방식: 트래픽 10% → 50% → 100% 점진적 전환
+모니터링:
+├─ CPU/메모리 사용률
+├─ 응답 시간 (P50, P99)
+├─ 에러율
+└─ Virtual Thread 생성/소멸 패턴
+```
+
+**성공 기준:**
+- ✅ P99 응답 시간 < 500ms
+- ✅ 에러율 < 0.1%
+- ✅ CPU 사용률 < 70%
+- ✅ 메모리 사용률 < 80%
+- ✅ Burst Traffic (5,000건) 처리 시간 < 30초
+
+#### 🎯 RE-FIT Virtual Threads 도입 전략
+
+**Phase 1: V2 초기 (안전한 도입)**
+```java
+// Executor만 Virtual Threads로 교체
+// 기존 @Async 코드는 변경 없음
+@Bean
+public AsyncTaskExecutor asyncTaskExecutor() {
+    return new TaskExecutorAdapter(
+        Executors.newVirtualThreadPerTaskExecutor()
+    );
+}
+```
+
+**Phase 2: V2 중기 (모니터링 및 최적화)**
+```java
+// 성능 모니터링
+@Component
+public class VirtualThreadMonitor {
+    
+    @Scheduled(fixedRate = 10000)
+    public void monitorVirtualThreads() {
+        // Virtual Threads 개수 확인
+        // Carrier Threads 사용률 확인
+        // Pinning 발생 빈도 확인
+    }
+}
+```
+
+**Phase 3: V2 후기 (전면 활용)**
+```java
+// Tomcat도 Virtual Threads 사용
+@Bean
+public TomcatProtocolHandlerCustomizer<?> protocolHandlerCustomizer() {
+    return protocolHandler -> {
+        protocolHandler.setExecutor(
+            Executors.newVirtualThreadPerTaskExecutor()
+        );
+    };
+}
 ```
 
 ---
 
-## 9. 로깅 및 모니터링
+## 2. 프레임워크 선정
 
-### 9.1 SLF4J + Logback
+### 2.1 Spring Boot vs 타 프레임워크
 
-#### ✅ 선정 이유
+#### 📊 백엔드 프레임워크 비교
 
-**1. 표준 로깅 파사드**
-- **SLF4J**: 로깅 추상화 레이어
-- **Logback**: 고성능 구현체 (Spring Boot 기본)
+| 항목 | Spring Boot (Java) | NestJS (Node.js) | FastAPI (Python) | Express (Node.js) |
+|------|-------------------|------------------|------------------|-------------------|
+| **언어** | Java | TypeScript | Python | JavaScript |
+| **출시년도** | 2014 | 2017 | 2018 | 2010 |
+| **성숙도** | 매우 높음 | 높음 | 중간 | 매우 높음 |
+| **학습 곡선** | 가파름 | 중간 | 완만 | 완만 |
+| **성능** | 높음 | 중간 | 중간-높음 | 중간 |
+| **타입 안전성** | ⭐⭐⭐⭐⭐ | ⭐⭐⭐⭐ | ⭐⭐⭐ | ⭐⭐ |
+| **생태계** | 매우 큼 | 큼 | 성장 중 | 매우 큼 |
+| **Virtual Threads** | ✅ Java 21 | ❌ | ❌ | ❌ |
 
-**2. 로그 레벨 전략**
+#### ✅ Spring Boot 상세 분석
 
-| 환경 | 로그 레벨 | 설명 |
-|------|----------|------|
-| **개발** | DEBUG | 상세한 로그 출력 |
-| **스테이징** | INFO | 중요 이벤트 기록 |
-| **프로덕션** | WARN | 경고 이상만 기록 |
+**1. 계층형 아키텍처**
+```java
+// 명확한 책임 분리
+@RestController  // ← Presentation Layer
+public class AnalysisController {
+    
+    @Service  // ← Business Layer
+    public class AnalysisService {
+        
+        @Repository  // ← Data Access Layer
+        public interface AnalysisRepository extends JpaRepository<Analysis, Long> {}
+    }
+}
+```
 
-**3. 구조화된 로깅**
+**2. 의존성 주입 (DI)**
+```java
+@Service
+public class AnalysisService {
+    private final AnalysisRepository repository;
+    private final AIClient aiClient;
+    
+    // Constructor Injection (권장)
+    public AnalysisService(AnalysisRepository repository, AIClient aiClient) {
+        this.repository = repository;
+        this.aiClient = aiClient;
+    }
+}
+```
 
-- 민감 정보 마스킹 (OAuth ID, 이메일 등)
-- MDC(Mapped Diagnostic Context) 활용
-- 요청 ID 추적 가능
+**3. 관점 지향 프로그래밍 (AOP)**
+```java
+@Aspect
+@Component
+public class PerformanceAspect {
+    
+    @Around("@annotation(LogExecutionTime)")
+    public Object logExecutionTime(ProceedingJoinPoint joinPoint) throws Throwable {
+        long start = System.currentTimeMillis();
+        Object result = joinPoint.proceed();
+        long duration = System.currentTimeMillis() - start;
+        
+        log.info("{}() executed in {}ms", 
+            joinPoint.getSignature().getName(), duration);
+        return result;
+    }
+}
 
-**4. 로그 파일 관리**
+// 사용
+@Service
+public class AnalysisService {
+    
+    @LogExecutionTime  // ← AOP로 자동 로깅
+    @Transactional     // ← AOP로 트랜잭션 관리
+    public Analysis analyze(byte[] pdf) {
+        return repository.save(analysis);
+    }
+}
+```
 
-- Rolling 정책: 일별 파일 생성
-- 보관 기간: 30일
-- 에러 로그 분리: error.log
+**4. Virtual Threads 통합**
+```java
+// Spring Boot 3.2+ 간단 설정
+@Configuration
+public class VirtualThreadConfig {
+    
+    @Bean(TaskExecutionAutoConfiguration.APPLICATION_TASK_EXECUTOR_BEAN_NAME)
+    public AsyncTaskExecutor asyncTaskExecutor() {
+        return new TaskExecutorAdapter(
+            Executors.newVirtualThreadPerTaskExecutor()
+        );
+    }
+}
+```
 
-### 9.2 Spring Boot Actuator
+#### 🎯 최종 선택: **Spring Boot 3.4.4 (Java 21)**
 
-**헬스체크 및 메트릭 제공**
+**선정 근거:**
+1. **Virtual Threads 완벽 지원**
+2. **강력한 DI/AOP** (트랜잭션, 보안, 로깅 선언적 처리)
+3. **JPA/Hibernate** (가장 성숙한 ORM)
+4. **방대한 생태계**
+5. **팀 역량** (전원 Java/Spring 경험)
 
-- `/actuator/health`: 서비스 상태 확인
-- `/actuator/metrics`: 성능 메트릭
-- `/actuator/prometheus`: Prometheus 연동 (V2)
+---
 
-**모니터링 항목:**
-- DB 연결 상태
-- Redis 연결 상태 (V2)
-- 메모리 사용량
-- API 응답 시간
+### 2.2 AOP/DI 구현 방식 비교
 
-### 9.3 에러 추적 (V2)
+#### 📊 의존성 주입 (DI) 비교
 
-**Sentry 도입** (프로덕션 환경)
+| 프레임워크 | DI 지원 | 구현 방식 | 특징 |
+|-----------|---------|----------|------|
+| **Spring Boot** | ⭐⭐⭐⭐⭐ | Container 기반 | 완벽한 생명주기 관리 |
+| **NestJS** | ⭐⭐⭐⭐ | Container 기반 | Angular 스타일 |
+| **FastAPI** | ⭐⭐⭐ | 함수 기반 | Depends() 활용 |
+| **Express** | ❌ | 없음 | 수동 구현 필요 |
+
+#### 📊 관점 지향 프로그래밍 (AOP) 비교
+
+| 프레임워크 | AOP 지원 | 구현 방식 | 사용 편의성 |
+|-----------|---------|----------|------------|
+| **Spring Boot** | ⭐⭐⭐⭐⭐ | Proxy 기반 | 매우 쉬움 |
+| **NestJS** | ⭐⭐⭐⭐ | Interceptor | 쉬움 |
+| **FastAPI** | ⭐⭐ | Middleware | 제한적 |
+| **Express** | ⭐⭐ | Middleware | 제한적 |
+
+**Spring Boot AOP 장점:**
+```java
+// 한 줄로 트랜잭션 처리
+@Transactional
+public void transfer(Long from, Long to, BigDecimal amount) {
+    accountRepository.withdraw(from, amount);
+    accountRepository.deposit(to, amount);
+}
+
+// 한 줄로 캐싱
+@Cacheable("analyses")
+public Analysis findById(Long id) {
+    return repository.findById(id).orElseThrow();
+}
+
+// 한 줄로 권한 체크
+@PreAuthorize("hasRole('ADMIN')")
+public void deleteUser(Long id) {
+    userRepository.deleteById(id);
+}
+```
+
+---
+
+### 2.3 Spring Boot 버전 선정
+
+#### 📊 Spring Boot 2.x vs 3.x 비교
+
+| 항목 | Spring Boot 2.x | Spring Boot 3.x |
+|------|----------------|-----------------|
+| **출시년도** | 2018년 | 2022년 |
+| **최소 Java** | Java 8+ | **Java 17+** |
+| **지원 종료** | 2023년 11월 | 2025년 이후 |
+| **Jakarta EE** | javax.* | **jakarta.*** |
+| **Virtual Threads** | ❌ | **✅ Java 21 지원** |
+
+#### 🎯 최종 선택: **Spring Boot 3.4.4**
+
+**선정 근거:**
+1. **Java 21 필수** (Virtual Threads 사용)
+2. **장기 지원** (2025년+)
+3. **성능 개선** (20-30% 빠름)
+4. **최신 기능** (Micrometer Observability, Native Image)
+5. **안정성** (2022년 출시, 2년+ 검증)
+
+---
+
+### 2.4 비동기 처리 모델 선택 ⭐ **핵심 섹션**
+
+> 이 섹션은 **RE-FIT 기술 스택 선정의 핵심 근거**입니다.  
+> 단순히 "Async가 쉽다" 수준이 아니라,  
+> **Burst Traffic + I/O Bound 워크로드를 어떻게 처리할 것인가**에 대한 기술적 판단입니다.
+
+#### 📊 비동기 처리 모델 비교
+
+RE-FIT에서 고려한 세 가지 비동기 처리 방식:
+
+1. **Spring @Async (ThreadPool)**
+2. **Spring WebFlux (Reactive Programming)**
+3. **Virtual Threads (Java 21)**
+
+#### 🔥 Burst Traffic 시나리오 기반 비교
+
+**공채 마감 직전 (D-1) 시나리오:**
+- 동시 AI 분석 요청: 5,000건
+- 각 요청 처리 시간: 10초 (AI API 호출)
+- 필요 처리 능력: 50,000초 (13.8시간)
+
+---
+
+#### 1️⃣ Spring @Async (ThreadPool)
+
+**개념:**
+- Spring이 제공하는 ThreadPool 기반 비동기 처리
+- 기존 MVC 구조 유지, 메서드 단위 비동기화
+
+**구현:**
+```java
+@Configuration
+@EnableAsync
+public class AsyncConfig implements AsyncConfigurer {
+    
+    @Override
+    public Executor getAsyncExecutor() {
+        ThreadPoolTaskExecutor executor = new ThreadPoolTaskExecutor();
+        executor.setCorePoolSize(8);
+        executor.setMaxPoolSize(16);
+        executor.setQueueCapacity(100);
+        executor.setThreadNamePrefix("async-");
+        return executor;
+    }
+}
+
+@Service
+public class AnalysisService {
+    
+    @Async
+    public CompletableFuture<String> analyzeResume(byte[] pdf) {
+        String result = aiClient.analyze(pdf);  // 10초 대기
+        return CompletableFuture.completedFuture(result);
+    }
+}
+```
+
+**Burst Traffic 시 동작:**
+```
+5,000건 요청 수신
+    ↓
+Core Pool (8개): 8건 즉시 처리
+    ↓
+Max Pool (16개): 8건 추가 처리
+    ↓
+Queue (100개): 100건 대기
+    ↓
+나머지 4,876건: RejectedExecutionException!
+    ↓
+CallerRunsPolicy 사용 시:
+- HTTP 요청 스레드가 직접 실행
+- 각 요청 10초씩 블로킹
+- 사용자 경험 최악
+```
+
+**성능 분석:**
+| 설정 | 동시 처리 | 총 시간 | 성공률 | 비용 |
+|------|----------|---------|--------|------|
+| ThreadPool 16 | 16건 | 52분 | 0.3% | $150/월 |
+| ThreadPool 256 | 256건 | 3분 | 25% | $600/월 |
 
 **장점:**
-- 실시간 에러 알림
-- 스택 트레이스 자동 수집
-- 사용자 영향 분석
-- 에러 그룹화 및 우선순위
-- Slack, Email 알림 연동
+- ✅ 기존 Spring MVC + JPA 구조 유지
+- ✅ 도입 비용 매우 낮음
+- ✅ 디버깅, 로깅, 트랜잭션 이해 쉬움
+- ✅ 인프라 추가 불필요
 
-**도입 시점:**
-- V2부터 프로덕션 환경에 적용
-- 에러 패턴 분석 필요 시
+**단점:**
+- ❌ **Burst Traffic 대응 불가** (RE-FIT 최대 단점)
+- ❌ ThreadPool 크기 제한
+- ❌ Queue 가득 차면 요청 실패
+- ❌ 인스턴스 확장해도 한계 존재
 
----
+**적합한 경우:**
+- 비동기 작업 수가 제한적 (< 100건/시간)
+- 실패 시 재요청 가능
+- MVP~중간 규모 서비스
 
-## 10. 데이터베이스
-
-### 10.1 PostgreSQL
-
-#### ✅ 선정 이유 (확정)
-
-**1. 관계형 데이터베이스 필요성**
-- **복잡한 관계**: 사용자-이력서-채팅방-리뷰
-- **ACID 트랜잭션 필수**: 데이터 무결성 보장
-- **JOIN 쿼리 빈번**: 정규화된 스키마
-
-**2. PostgreSQL 장점**
-
-**고급 기능:**
-
-| 기능 | 설명 | 사용 사례 |
-|------|------|----------|
-| **JSONB** | JSON 데이터 네이티브 저장 및 인덱싱 | 이력서 content_json 저장 |
-| **Full-Text Search** | 한글 전문 검색 지원 | 현직자 검색 (닉네임, 자기소개) |
-| **Array 타입** | 배열 데이터 저장 | 다대다 관계 최적화 (선택) |
-| **Window Function** | 복잡한 집계 및 순위 | 현직자 평점 순위 |
-| **Partitioning** | 대용량 데이터 분할 | 메시지/알림 테이블 (V3) |
-
-**JSONB 활용:**
-- 이력서의 careers, projects, awards 등을 유연하게 저장
-- JSON 필드 내부 쿼리 가능
-- 스키마 변경 없이 필드 추가 가능
-
-**Full-Text Search:**
-- 한글 형태소 분석 지원
-- GIN 인덱스로 빠른 검색
-- 현직자 검색에 활용
-
-**3. 확장성**
-- **Replication**: Master-Slave 구조로 읽기 성능 향상 (V2)
-- **Connection Pooling**: PgBouncer
-- **Partitioning**: 시계열 데이터 분할 (V3)
-
-**4. 오픈소스**
-- 라이센스 비용 없음
-- 활발한 커뮤니티
-- AWS RDS 완벽 지원
-
-**5. 인덱스 전략**
-
-| 인덱스 | 테이블 | 목적 |
-|--------|--------|------|
-| `idx_expert_active` | users | 현직자 목록 조회 최적화 |
-| `idx_chatroom_user` | chat_rooms | 채팅방 목록 조회 최적화 |
-| `idx_notification_user` | notifications | 알림 목록 복합 정렬 |
-| `idx_message_room` | messages | 메시지 이력 조회 최적화 |
-| `idx_expert_search` | users | Full-Text Search (GIN 인덱스) |
-
-**6. PostgreSQL vs MySQL 비교**
-
-| 항목 | PostgreSQL | MySQL | 선택 |
-|------|------------|-------|------|
-| **JSONB** | ✅ 네이티브 지원 | ⚠️ JSON (성능 낮음) | **PostgreSQL** |
-| **Full-Text Search** | ✅ 강력 (한글 지원) | ⚠️ 제한적 | **PostgreSQL** |
-| **Window Function** | ✅ 완전 지원 | ✅ 8.0부터 지원 | 동등 |
-| **ACID** | ✅ 완벽 | ✅ InnoDB | 동등 |
-| **Replication** | ✅ Logical, Streaming | ✅ Master-Slave | 동등 |
-| **확장성** | ✅ 우수 | ✅ 우수 | 동등 |
-| **생태계** | ✅ 성숙 | ✅ 더 큰 생태계 | MySQL |
-
-**최종 결론**: JSONB와 Full-Text Search 기능이 필요하므로 **PostgreSQL 확정**
+**RE-FIT 적합성:**
+> ❌ **부적합**  
+> Burst Traffic (5,000건)을 처리할 수 없음
 
 ---
 
-## 11. 캐시 및 메시지 큐
+#### 2️⃣ Spring WebFlux (Reactive Programming)
 
-### 11.1 Redis
+**개념:**
+- Non-blocking I/O 기반 Reactive Programming
+- Event Loop + Reactive Stream
 
-#### V1: 미사용
-
-**이유:**
-- 초기 단계에서는 DB만으로 충분
-- 인프라 복잡도 최소화
-- 빠른 MVP 개발 집중
-
-**V1 처리 방식:**
-- Refresh Token: DB에 저장
-- 이메일 인증 코드: DB에 저장 (TTL은 애플리케이션에서 관리)
-- 캐싱: 없음 (DB 직접 조회)
-
-#### V2: Redis 도입 (확정)
-
-**사용 시점**: 성능 개선 필요 시
-
-**도입 이유:**
-- **성능 향상**: DB 부하 감소
-- **세션 관리**: Refresh Token 고속 조회
-- **캐싱**: 자주 조회되는 데이터 캐시
-- **실시간 통신**: WebSocket 메시지 브로커
-
-**사용 사례:**
-
-| 사용 케이스 | 설명 | TTL | 우선순위 |
-|------------|------|-----|----------|
-| **Refresh Token** | 로그인 세션 관리 | 2주 | 🔥 높음 |
-| **이메일 인증 코드** | 회사 이메일 인증 | 10분 | 🔥 높음 |
-| **WebSocket Pub/Sub** | 서버 간 메시지 전달 | - | 🔥 높음 |
-| **캐싱** | 현직자 목록, 직무/스킬 목록 | 5분 | ⚠️ 중간 |
-| **채팅 안읽은 개수** | 실시간 업데이트 | - | ⚠️ 중간 |
-
-**고성능:**
-- In-Memory 저장: 응답 속도 < 1ms
-- Key-Value 구조: 단순하고 빠름
-- 다양한 데이터 구조: String, Hash, List, Set, Sorted Set
-
-**캐싱 대상 (우선순위):**
-1. Refresh Token (필수)
-2. 이메일 인증 코드 (필수)
-3. WebSocket Pub/Sub (필수)
-4. 현직자 목록 (선택)
-5. 직무/스킬 목록 (선택)
-
-**TTL 전략:**
-
-| 데이터 | TTL | 이유 |
-|--------|-----|------|
-| 이메일 인증 코드 | 10분 | 보안상 짧게 설정 |
-| Refresh Token | 2주 | 로그인 유지 기간 |
-| 현직자 목록 | 5분 | 실시간성 확보 |
-| 직무/스킬 목록 | 1시간 | 자주 변경되지 않음 |
-
-### 11.2 RabbitMQ
-
-#### V1, V2: 미사용
-
-**이유:**
-- V1: 동기 처리로 충분
-- V2: Spring @Async로 비동기 처리
-
-#### V3: RabbitMQ 도입 (검토)
-
-**사용 시점**: 대규모 트래픽, 안정성 필요 시
-
-**도입 이유:**
-- **메시지 보장**: Persistent 설정으로 서버 재시작 시에도 메시지 보존
-- **재처리 가능**: DLQ(Dead Letter Queue)로 실패 메시지 보관 및 재시도
-- **확장성**: 다중 컨슈머로 병렬 처리
-- **모니터링**: Management UI로 큐 상태, 메시지 수 확인
-
-**사용 케이스:**
-- 이력서 PDF 파싱 큐
-- AI 리포트 생성 큐
-- 대량 알림 발송 큐
-- 이메일 발송 큐
-
-**구성:**
+**구현:**
+```java
+@RestController
+public class AnalysisController {
+    
+    private final WebClient aiClient;
+    
+    @PostMapping("/analyze")
+    public Mono<AnalysisResponse> analyze(@RequestBody Mono<AnalysisRequest> request) {
+        return request
+            .flatMap(req -> aiClient.post()
+                .uri("/analyze")
+                .body(BodyInserters.fromValue(req))
+                .retrieve()
+                .bodyToMono(String.class))
+            .map(result -> new AnalysisResponse(result));
+    }
+}
 ```
-Producer (API Server)
+
+**Burst Traffic 시 동작:**
+```
+5,000건 요청 수신
     ↓
-[Exchange] → [Queue] → Consumer (Worker)
+Event Loop (4-8 스레드):
     ↓
-[DLQ] (실패 메시지)
+모든 요청을 Non-blocking으로 처리
+    ↓
+I/O 대기 중에도 다른 요청 처리
+    ↓
+예상 총 소요 시간: 10-15초
+예상 성공률: 100%
 ```
 
-**도입 기준:**
-- 일일 이력서 파싱 요청 > 1,000건
-- 실패율 > 5%
-- 재시도 필요성 증가
-- Spring @Async 한계 도달
+**성능 분석:**
+| 지표 | WebFlux |
+|------|---------|
+| 동시 처리 | 5,000건 |
+| 총 시간 | 10-15초 (예상) |
+| 성공률 | 100% (예상) |
+| 비용 | $300/월 |
 
-**최종 결론**: 
-- **V1**: Redis, RabbitMQ 미사용 (DB만 사용)
-- **V2**: Redis 도입 (필수), RabbitMQ 미사용
-- **V3**: RabbitMQ 검토 (필요 시 도입)
+**장점:**
+- ✅ 적은 스레드로 높은 동시성
+- ✅ Burst Traffic 완벽 대응
+- ✅ Backpressure 지원
 
----
+**치명적인 전제 조건:**
+> **모든 계층이 Non-blocking이어야 의미가 있음**
 
-## 12. 외부 서비스 연동
+| 계층 | 요구사항 | RE-FIT 현황 | 문제 |
+|------|----------|------------|------|
+| **Controller** | Reactive | - | 전면 재작성 필요 |
+| **Service** | Reactive | - | 전면 재작성 필요 |
+| **DB** | R2DBC | **JPA (Blocking)** | **❌ 치명적** |
+| **외부 API** | Non-blocking | - | 재작성 필요 |
+| **트랜잭션** | Reactive | @Transactional | 재작성 필요 |
 
-### 12.1 AWS S3 (파일 저장)
+**RE-FIT에서의 문제점:**
 
-> **Note**: 클라우드 팀 담당 - 인프라 구성 및 권한 관리
+```java
+// 현재 RE-FIT 구조 (JPA)
+@Service
+public class AnalysisService {
+    
+    @Transactional  // ← Blocking
+    public Analysis analyze(byte[] pdf) {
+        // JPA (Blocking I/O)
+        User user = userRepository.findById(userId).orElseThrow();
+        
+        // AI API (Blocking)
+        String result = aiClient.analyze(pdf);
+        
+        // JPA (Blocking I/O)
+        return analysisRepository.save(new Analysis(result));
+    }
+}
 
-#### ✅ Presigned URL 전략
-
-**선정 이유:**
-- **직접 업로드**: 서버 부하 감소
-- **보안**: 시간 제한 URL (5분)
-- **비용 절감**: 서버 대역폭 사용 최소화
-
-**플로우:**
-```
-1. Client → Server: Presigned URL 요청
-2. Server → Client: upload_url, file_url 반환
-3. Client → S3: 파일 직접 업로드
-4. Client → Server: file_url로 프로필 업데이트
-```
-
-**사용 케이스:**
-- 이력서 PDF 업로드 (최대 10MB)
-- 프로필 이미지 업로드 (최대 5MB)
-
-**백엔드 역할:**
-- Presigned URL 생성 API 제공
-- 파일 URL 검증 및 저장
-
----
-
-### 12.2 카카오 OAuth 2.0
-
-**선정 이유:**
-- **국내 점유율**: 카카오톡 사용자 대부분
-- **간편한 회원가입**: 사용자 마찰 최소화
-- **API 안정성**: 검증된 서비스
-
-**OAuth 플로우:**
-```
-1. 사용자가 "카카오 로그인" 클릭
-2. 카카오 인증 페이지로 리다이렉트
-3. 사용자 동의 후 인증 코드 반환
-4. 서버가 인증 코드로 액세스 토큰 발급
-5. 액세스 토큰으로 사용자 정보 조회
-6. 회원가입 또는 로그인 처리
+// WebFlux로 변경 시 (R2DBC 필요)
+@Service
+public class AnalysisService {
+    
+    // 모든 메서드를 Reactive로 재작성
+    public Mono<Analysis> analyze(byte[] pdf) {
+        return userRepository.findById(userId)  // ← R2DBC
+            .flatMap(user -> aiClient.analyze(pdf))  // ← WebClient
+            .flatMap(result -> analysisRepository.save(result));  // ← R2DBC
+    }
+}
 ```
 
-**확장 계획:**
-- 네이버 로그인
-- Google 로그인 (글로벌 진출 시)
+**📌 핵심 문제: WebFlux + JPA 혼합**
 
----
-
-### 12.3 Firebase Cloud Messaging (FCM)
-
-**선정 이유:**
-- **크로스 플랫폼**: Android, iOS, Web 모두 지원
-- **무료**: 무제한 메시지
-- **간편한 통합**: Firebase SDK
-
-**알림 시나리오:**
-- 채팅 요청 수신
-- 채팅 요청 수락/거절
-- 새 메시지 수신
-- 리포트 완성
-- 리뷰 작성 요청
-
-**구현 방식:**
-- 사용자별 FCM 토큰 저장 (fcm_tokens 테이블)
-- 알림 발송 시 모든 디바이스에 전송
-- 토큰 만료 시 자동 삭제
-
----
-
-## 13. 개발 도구
-
-### 13.1 API 문서화 - Swagger (SpringDoc OpenAPI)
-
-#### ✅ 선정 이유
-
-**1. 자동 문서 생성**
-- 컨트롤러 어노테이션으로 문서 자동 생성
-- API 변경 시 문서 자동 업데이트
-- 수동 문서 작성 불필요
-
-**2. API 테스트 UI**
-- `http://localhost:8080/swagger-ui.html` 접속
-- 브라우저에서 직접 API 호출 가능
-- Request/Response 예시 확인
-
-**3. 팀 협업**
-- 프론트엔드 팀과 API 계약 공유
-- API 명세 변경 시 즉시 확인
-- Mock 서버 불필요
-
-**주요 어노테이션:**
-- `@Tag`: API 그룹 설명
-- `@Operation`: API 설명
-- `@Parameter`: 파라미터 설명
-- `@Schema`: DTO 필드 설명
-
----
-
-### 13.2 테스트
-
-#### JUnit 5 + Mockito + RestAssured
-
-**테스트 전략:**
-
-**1. 단위 테스트 (Unit Test)**
-- **대상**: Service, Repository 계층
-- **도구**: JUnit 5 + Mockito
-- **목표**: 커버리지 80% 이상
-
-**테스트 케이스:**
-- 정상 케이스
-- 예외 케이스 (NotFoundException, ConflictException 등)
-- 경계값 테스트
-
-**2. 통합 테스트 (Integration Test)**
-- **대상**: API 엔드포인트
-- **도구**: RestAssured + @SpringBootTest
-- **목표**: 핵심 API 100%
-
-**테스트 환경:**
-- H2 In-Memory DB (빠른 테스트)
-- Testcontainers (PostgreSQL 실제 사용, V2)
-
-**3. E2E 테스트 (선택 사항, V2)**
-- **도구**: Selenium, Cypress
-- **대상**: 주요 사용자 플로우
-
----
-
-### 13.3 코드 품질
-
-**정적 분석 도구:**
-- **Checkstyle**: 코드 스타일 검사
-- **PMD**: 잠재적 버그 검출
-- **SonarQube**: 종합 코드 품질 분석 (V2)
-
-**코드 리뷰:**
-- PR 필수
-- 최소 1명 이상 승인
-- CI 통과 후 머지
-
----
-
-## 14. 단계별 도입 전략
-
-### 14.1 V1 (MVP - 2주)
-
-**목표**: 핵심 기능 빠른 개발 및 검증
-
-**기술 스택:**
 ```
-✅ Java 17 + Spring Boot 3.x
-✅ Spring Data JPA + QueryDSL
-✅ Spring Security + JWT
-✅ WebSocket (STOMP)
-✅ 동기 처리 (비동기 없음)
-✅ PostgreSQL (단일 서버)
-❌ Redis (없음)
-❌ RabbitMQ (없음)
-✅ Swagger
-✅ JUnit 5
+WebFlux + JPA 혼합 시:
+├─ JPA는 Blocking I/O
+├─ Event Loop가 블로킹됨
+├─ Reactive의 장점 완전 상실
+└─ 오히려 복잡도만 증가
+
+결론: WebFlux + JPA는 안티패턴
 ```
 
-**처리 방식:**
-- **인증**: JWT (Refresh Token은 DB 저장)
-- **채팅**: WebSocket (STOMP) - 단일 서버
-- **이력서 파싱**: 동기 처리 (사용자 대기 10초)
-- **이메일 인증**: DB에 코드 저장
-- **알림**: FCM 직접 발송
-
-**특징:**
-- 모놀리식 애플리케이션
-- 단일 서버 배포
-- 인프라 최소화
-- 사용자 대기 시간 있음 (이력서 파싱)
-
-**적합한 규모:**
-- 동시 접속자: ~100명
-- DAU: ~500명
-- 이력서 파싱: ~10건/일
-
-**개발 우선순위:**
-1. 인증/회원 관리
-2. 이력서 관리 (동기 처리)
-3. 현직자 검색
-4. 채팅 시스템 (STOMP)
-5. 알림 발송
-
-**V1 완료 기준:**
-- 회원가입/로그인 완료
-- 이력서 CRUD 완료 (동기)
-- 현직자 검색 완료
-- 1:1 채팅 완료
-- 기본 알림 완료
+**RE-FIT 적합성:**
+> ❌ **부적합**  
+> - JPA → R2DBC 전면 재작성 필요  
+> - 팀 학습 곡선 높음 (6개월+)  
+> - 디버깅 어려움  
+> - 복잡도 10배 증가  
+> - **도입 비용 대비 실질적 이점 없음**
 
 ---
 
-### 14.2 V2 (성장 - 2주)
+#### 3️⃣ Virtual Threads (Java 21, Project Loom) ⭐ **최종 선택**
 
-**목표**: 성능 개선 및 사용자 경험 향상
+**개념:**
+- JVM 레벨에서 제공하는 경량 스레드
+- **Blocking 코드 그대로 사용 가능** (핵심!)
+- Thread 생성 비용 대폭 감소
 
-**추가 도입:**
-```
-✅ Redis (필수)
-✅ Spring @Async (비동기)
-✅ WebSocket + Redis Pub/Sub
-✅ Sentry (에러 추적)
-🔄 Prometheus + Grafana (선택)
-```
+**구현:**
+```java
+@Configuration
+public class VirtualThreadConfig {
+    
+    @Bean(TaskExecutionAutoConfiguration.APPLICATION_TASK_EXECUTOR_BEAN_NAME)
+    public AsyncTaskExecutor asyncTaskExecutor() {
+        return new TaskExecutorAdapter(
+            Executors.newVirtualThreadPerTaskExecutor()
+        );
+    }
+}
 
-**개선사항:**
-
-**1. Redis 도입**
-- Refresh Token을 Redis로 이전
-- 이메일 인증 코드를 Redis로 이전
-- WebSocket Pub/Sub (다중 서버 대비)
-- 캐싱: 현직자 목록, 직무/스킬 (선택)
-
-**2. Spring @Async 도입**
-- 이력서 파싱: 비동기 처리 (즉시 응답, 폴링)
-- AI 리포트 생성: 비동기 처리
-- 이메일 발송: 비동기 처리
-- 알림 발송: 비동기 처리
-
-**3. WebSocket 개선**
-- Redis Pub/Sub 추가
-- 다중 서버 환경 대비
-- 메시지 전달 안정성 확보
-
-**4. 모니터링 강화**
-- Sentry: 실시간 에러 추적
-- Spring Boot Actuator: 헬스체크
-- Prometheus + Grafana: 메트릭 대시보드 (선택)
-
-**처리 방식:**
-- **인증**: JWT (Refresh Token은 Redis 저장)
-- **채팅**: WebSocket + Redis Pub/Sub
-- **이력서 파싱**: 비동기 처리 (즉시 응답, 폴링)
-- **이메일 인증**: Redis에 코드 저장 (TTL)
-- **알림**: 비동기 발송
-
-**적합한 규모:**
-- 동시 접속자: ~1,000명
-- DAU: ~5,000명
-- 이력서 파싱: ~100건/일
-
-**V2 완료 기준:**
-- Redis 통합 완료
-- 비동기 처리 전환 완료
-- WebSocket Pub/Sub 완료
-- Sentry 연동 완료
-- 성능 개선 확인
-
----
-
-### 14.3 V3 (확장 - 2주)
-
-**목표**: 대규모 트래픽 대응 및 안정성 강화
-
-**추가 도입 검토:**
-```
-🔄 RabbitMQ (메시지 큐)
-🔄 DB Read Replica (읽기 성능)
-🔄 Redis Cluster (고가용성)
-🔄 Elasticsearch (전문 검색)
+// 기존 @Async 코드 그대로 사용!
+@Service
+public class AnalysisService {
+    
+    @Async  // ← 코드 변경 없음
+    public CompletableFuture<String> analyzeResume(byte[] pdf) {
+        // JPA 그대로 사용 (Blocking)
+        User user = userRepository.findById(userId).orElseThrow();
+        
+        // AI API 그대로 사용 (Blocking)
+        String result = aiClient.analyze(pdf);
+        
+        // JPA 그대로 사용 (Blocking)
+        analysisRepository.save(new Analysis(result));
+        
+        return CompletableFuture.completedFuture(result);
+    }
+}
 ```
 
-**개선사항:**
+**Burst Traffic 시 동작:**
+```
+5,000건 요청 수신
+    ↓
+5,000개 Virtual Threads 생성 (메모리: 50MB)
+    ↓
+각 Virtual Thread가 AI API 호출 (10초 대기)
+    ↓
+I/O 대기 중:
+- Virtual Thread는 Carrier Thread에서 언마운트
+- Carrier Thread(8개)는 다른 Virtual Thread 실행
+    ↓
+AI API 응답 시:
+- Virtual Thread가 다시 Carrier Thread에 마운트
+- 처리 완료
+    ↓
+예상 총 소요 시간: 10-15초
+예상 성공률: 100%
+```
 
-**1. RabbitMQ 도입 (선택)**
-- Spring @Async에서 RabbitMQ로 전환
-- 이력서 파싱 큐
-- AI 리포트 생성 큐
-- 알림 발송 큐
-- DLQ로 실패 처리 및 재시도
+**성능 분석:**
+| 지표 | Virtual Threads |
+|------|-----------------|
+| 동시 처리 | 5,000건 |
+| 총 시간 | 10-15초 (예상) |
+| 성공률 | 100% (예상) |
+| 메모리 | 58MB |
+| 비용 | $300/월 |
 
-**2. DB 복제 (선택)**
-- Master (쓰기 전용)
-- Slave (읽기 전용)
-- 읽기 트래픽 분산
+**장점:**
+- ✅ **기존 MVC + JPA 코드 그대로 유지** (핵심!)
+- ✅ Burst Traffic 완벽 대응
+- ✅ WebFlux 수준 성능
+- ✅ 학습 비용 낮음
+- ✅ 디버깅 쉬움
 
-**3. Redis Cluster (선택)**
-- Master-Slave 복제
-- Sentinel로 자동 Failover
+**중요한 제한사항:**
 
-**4. Elasticsearch (선택)**
-- 현직자 고급 검색
-- 검색 성능 향상
-- 검색 로그 분석
+**1. Pinning 문제**
 
-**적합한 규모:**
-- 동시 접속자: ~5,000명
-- DAU: ~20,000명
-- 이력서 파싱: ~500건/일
+```java
+// ❌ Pinning 발생 - Virtual Thread 장점 상실
+synchronized (lock) {
+    Thread.sleep(1000);  // Carrier Thread 점유
+}
 
-**V3 도입 기준:**
-- 동시 접속자 > 2,000명
-- API 응답 시간 > 1초
-- 이력서 파싱 실패율 > 5%
-- Spring @Async 한계 도달
+// ✅ 해결책 - ReentrantLock
+ReentrantLock lock = new ReentrantLock();
+lock.lock();
+try {
+    Thread.sleep(1000);
+} finally {
+    lock.unlock();
+}
+```
 
-**V3 완료 기준:**
-- RabbitMQ 전환 완료 (선택)
-- DB 복제 완료 (선택)
-- Redis Cluster 완료 (선택)
-- Elasticsearch 완료 (선택)
+**2. RE-FIT에서 Pinning 영향 분석**
 
----
+```java
+// RE-FIT AI 분석 요청
+@Async
+public void analyzeResume(byte[] pdf) {
+    // JPA (Pinning 가능): 10ms
+    User user = userRepository.findById(userId).orElseThrow();
+    
+    // AI API (Pinning 없음): 10,000ms
+    String result = aiClient.analyze(pdf);
+    
+    // JPA (Pinning 가능): 10ms
+    analysisRepository.save(new Analysis(result));
+}
 
-## 15. 의사결정 요약
+// Pinning 영향 계산:
+총 처리 시간: 10,020ms
+├─ Pinning 가능 영역: 20ms (0.2%)
+└─ I/O 대기 (활용): 10,000ms (99.8%)
 
-### 15.1 핵심 기술 선정 기준
+결론: Pinning 영향 < 0.2% (무시 가능)
+```
 
-| 기준 | 가중치 | 설명 |
-|------|--------|------|
-| **안정성** | 30% | 검증된 기술, 활발한 커뮤니티 |
-| **생산성** | 25% | 빠른 개발, 적은 보일러플레이트 |
-| **확장성** | 20% | 트래픽 증가 대응 |
-| **팀 역량** | 15% | 학습 곡선, 기존 경험 |
-| **비용** | 10% | 라이센스, 인프라 비용 |
+**3. Spring + JPA 환경에서의 현실**
 
----
+```
+Spring Data JPA:
+├─ 대부분 ReentrantLock 사용 (Pinning 없음)
+├─ synchronized 사용: < 5ms
+└─ 예상 Pinning 영향: < 0.05%
 
-### 15.2 기술 스택 최종 요약
+@Transactional:
+├─ ReentrantLock 기반
+└─ Pinning 없음
 
-| 분류 | 기술 | 선정 이유 | 도입 시기 |
-|------|------|-----------|----------|
-| **언어** | Java 17 | LTS, 안정성, 팀 역량 | V1 ✅ |
-| **프레임워크** | Spring Boot 3.x | 생태계, 생산성 | V1 ✅ |
-| **ORM** | Spring Data JPA + QueryDSL | CRUD 자동화 + 동적 쿼리 | V1 ✅ |
-| **인증** | Spring Security + JWT | Stateless, 확장성 | V1 ✅ |
-| **실시간** | STOMP → Redis Pub/Sub | V1 단일, V2 다중 서버 | V1 → V2 |
-| **비동기** | 동기 → @Async → RabbitMQ | V1 대기, V2 즉시, V3 안정 | V1 → V2 → V3 |
-| **DB** | PostgreSQL | JSONB, Full-Text | V1 ✅ |
-| **캐시** | Redis | 고성능, Pub/Sub | V2 🔄 |
-| **MQ** | RabbitMQ | 메시지 보장, 재처리 | V3 🔮 |
-| **파일** | AWS S3 | Presigned URL | V1 ✅ (클라우드 팀) |
-| **OAuth** | 카카오 | 국내 점유율 | V1 ✅ |
-| **AI** | OpenAI GPT-4 | 파싱 품질 | V1 ✅ (AI 팀) |
-| **푸시** | FCM | 크로스 플랫폼 | V1 ✅ |
-| **이메일** | AWS SES | 비용 효율 | V1 ✅ (클라우드 팀) |
-| **모니터링** | Sentry, Actuator | 에러 추적, 메트릭 | V2 🔄 |
-| **검색** | Elasticsearch | 전문 검색 | V3 🔮 |
+결론: Spring + JPA 환경은 Pinning 영향 거의 없음 (이론적)
+```
 
----
-
-### 15.3 단계별 핵심 변화
-
-#### V1 → V2 주요 변화
-
-| 항목 | V1 | V2 | 이유 |
-|------|----|----|------|
-| **실시간 통신** | STOMP | STOMP + Redis Pub/Sub | 다중 서버 대비 |
-| **비동기 처리** | 동기 (대기) | Spring @Async (폴링) | UX 개선 |
-| **Refresh Token** | DB | Redis | 성능 향상 |
-| **이메일 인증** | DB | Redis (TTL) | 성능 + 자동 만료 |
-| **캐싱** | 없음 | Redis | DB 부하 감소 |
-
-#### V2 → V3 주요 변화
-
-| 항목 | V2 | V3 | 이유 |
-|------|----|----|------|
-| **비동기 처리** | Spring @Async | RabbitMQ | 안정성 + 재시도 |
-| **DB** | 단일 | Master-Slave | 읽기 성능 |
-| **Redis** | 단일 | Cluster | 고가용성 |
-| **검색** | PostgreSQL | Elasticsearch | 검색 성능 |
-
----
-
-### 15.4 리스크 및 대응 방안
-
-| 리스크 | 영향도 | 대응 방안 | 도입 시기 |
-|--------|--------|-----------|----------|
-| **이력서 파싱 지연** | 높음 | V1 동기→V2 비동기→V3 MQ | V2/V3 |
-| **DB 성능 저하** | 높음 | 인덱스 최적화, Read Replica | V2/V3 |
-| **채팅 메시지 유실** | 중간 | V2부터 Redis Pub/Sub 도입 | V2 |
-| **서버 다운** | 높음 | 헬스체크, 자동 재시작 | V1 |
-| **트래픽 급증** | 중간 | 캐싱 강화, 서버 증설 | V2/V3 |
+**RE-FIT 적합성:**
+> ✅ **최적**  
+> - Burst Traffic 완벽 대응  
+> - 기존 코드 그대로 사용  
+> - Pinning 영향 < 0.2%  
+> - 비용 효율 50% 향상  
+> - 성능 향상 400% (예상)
 
 ---
 
-### 15.5 팀 역할 분담
+#### 📊 세 가지 방식 종합 비교 (RE-FIT 기준)
 
-| 역할 | 담당 | 비고 |
-|------|------|------|
-| **백엔드 개발** | 백엔드 팀 | 전체 API 개발 |
-| **AI 연동** | AI 팀 | OpenAI API 통합 |
-| **인프라 구축** | 클라우드 팀 | AWS 리소스 관리 |
-| **S3 권한 관리** | 클라우드 팀 | Presigned URL 정책 |
-| **SES 설정** | 클라우드 팀 | 이메일 발송 설정 |
+| 항목 | @Async | WebFlux | Virtual Threads |
+|------|--------|---------|-----------------|
+| **기존 구조 유지** | ✅ | ❌ 전면 재작성 | ✅ |
+| **JPA 호환성** | ✅ | ❌ R2DBC 필요 | ✅ |
+| **학습 비용** | ⭐ 낮음 | ⭐⭐⭐⭐⭐ 높음 | ⭐⭐ 중간 |
+| **디버깅 난이도** | ⭐ 쉬움 | ⭐⭐⭐⭐ 어려움 | ⭐⭐ 보통 |
+| **Burst 5,000건 처리** | ❌ 불가능 | ✅ 10-15초 | ✅ 10-15초 |
+| **성공률** | 0.3% | 100% (예상) | 100% (예상) |
+| **메모리** | 16MB | 50MB | 58MB |
+| **비용** | $150/월 | $300/월 | $300/월 |
+| **운영 안정성** | ⭐⭐⭐⭐⭐ 높음 | ⭐⭐⭐ 낮음 | ⭐⭐⭐⭐ 높음 |
+| **현재 적용 적합성** | ❌ | ❌ | **✅ 최적** |
+
+#### 🎯 최종 판단 (문서용 결론)
+
+> RE-FIT은 Spring MVC + JPA 기반의 트랜잭션 중심 서비스로,  
+> **공채 시즌 Burst Traffic (5,000건 동시 요청)**이라는 명확한 문제가 존재합니다.
+>
+> **WebFlux**는 Non-blocking 전제 조건(R2DBC)을 충족하지 않으며,  
+> 전면 재작성 비용 대비 실질적 이점이 없습니다.
+>
+> **@Async**는 ThreadPool 한계로 Burst Traffic 대응이 불가능합니다.
+>
+> **Virtual Threads**는:
+> - 기존 코드 변경 없이 Executor만 교체
+> - Burst Traffic 100% 처리 (5,000건 → 10초, 예상)
+> - Pinning 영향 < 0.2% (RE-FIT 워크로드 특성)
+> - 비용 효율 50% 향상 (예상)
+>
+> 따라서 RE-FIT은 **Java 21 + Virtual Threads**를 선택합니다.
+
+#### 💬 기술 리뷰 질문 대응
+
+**Q: "WebFlux는 왜 배제했나요?"**
+> A: WebFlux는 Non-blocking 전제 구조가 맞지 않았습니다.  
+> 현재 JPA 사용 중이며, R2DBC로 전면 재작성하는 비용 대비  
+> Virtual Threads로 동일한 성능을 더 낮은 복잡도로 달성할 수 있을 것으로 예상됩니다.
+
+**Q: "Virtual Thread의 Pinning 문제는?"**
+> A: RE-FIT 워크로드는 I/O 대기가 99.8%로,  
+> JPA Pinning(0.2%)의 영향은 무시 가능할 것으로 예상됩니다.  
+> 부하 테스트를 통해 실제 영향을 검증할 예정입니다.
+
+**Q: "Java 21은 안정성이 검증됐나요?"**
+> A: LTS 1.5년, Spring Boot 3.2+에서 공식 지원,  
+> Netflix, Amazon 등 대규모 프로덕션 사례 다수 존재합니다.  
+> RE-FIT의 Burst Traffic 문제 해결을 위한 명확한 이점이 있어 도입을 결정했습니다.
+
+---
+
+## 3. 메시지 큐 선정
+
+### 3.1 RabbitMQ vs Kafka 상세 비교
+
+#### 📊 기본 특성 비교
+
+| 항목 | RabbitMQ | Kafka |
+|------|----------|-------|
+| **출시년도** | 2007년 | 2011년 |
+| **타입** | 메시지 브로커 | 이벤트 스트리밍 플랫폼 |
+| **메시지 보관** | 소비 후 삭제 | **영구 보관 (로그)** |
+| **순서 보장** | Queue 단위 | **Partition 단위** |
+| **처리량** | 10K~100K/s | **100K~1M/s** |
+| **지연 시간** | **낮음** (수 ms) | 중간 (수십 ms) |
+| **재처리** | DLQ (수동) | **Offset (자동)** |
+| **운영 복잡도** | 낮음 | 높음 |
+
+#### 🎯 사용 사례별 비교
+
+| 사용 사례 | RabbitMQ | Kafka | RE-FIT 선택 |
+|----------|----------|-------|------------|
+| **실시간 채팅** | ⭐⭐⭐⭐⭐ 즉시 전달 | ⭐⭐⭐ Pull 방식 | Redis (하이브리드) |
+| **채팅 영구 보관** | ⭐⭐ 메시지 삭제 | ⭐⭐⭐⭐⭐ 영구 보관 | **Kafka** |
+| **AI 생성 큐** | ⭐⭐⭐⭐ 적합 | ⭐⭐⭐⭐⭐ 더 적합 | **Kafka** |
+| **이벤트 소싱** | ⭐⭐ 메시지 삭제 | ⭐⭐⭐⭐⭐ 영구 보관 | **Kafka** |
+| **순서 보장** | ⭐⭐⭐ Queue 단위 | ⭐⭐⭐⭐⭐ Partition | **Kafka** |
+
+---
+
+### 3.2 Redis + Kafka 하이브리드 전략 (V2부터 도입)
+
+#### 🎯 왜 V2부터 하이브리드가 필요한가?
+
+**RE-FIT 채팅의 비즈니스 중요도:**
+- 현직자 ↔ 구직자 1:1 상담
+- 내용: 이력서 피드백, 면접 팁, 연봉 협상
+- 중요도: 매우 높음 (메시지 유실 시 신뢰 하락)
+
+**Redis Pub/Sub만 사용 시 문제:**
+```
+메시지 유실 시나리오:
+├─ 네트워크 끊김 (WiFi 문제)
+├─ 앱 백그라운드 전환
+├─ 서버 재시작
+└─ 결과: 메시지 영구 손실
+```
+
+**하이브리드 솔루션:**
+| 항목 | Redis Pub/Sub | Kafka | 하이브리드 |
+|------|--------------|-------|-----------|
+| 실시간성 | ⭐⭐⭐⭐⭐ < 1ms | ⭐⭐⭐ 수십 ms | ⭐⭐⭐⭐⭐ < 1ms |
+| 메시지 보관 | ❌ 휘발성 | ✅ 영구 | ✅ 영구 |
+| 재처리 | ❌ 불가 | ✅ Offset | ✅ Offset |
+| 네트워크 끊김 | ❌ 유실 | ✅ 보존 | ✅ 보존 |
+
+#### 📐 V2 하이브리드 아키텍처
+
+```
+┌────────────────────────────────────────────────┐
+│              Client Layer                       │
+│  WebSocket Clients (구직자, 현직자)            │
+└────────────────────────────────────────────────┘
+                    ↓
+┌────────────────────────────────────────────────┐
+│     Application Servers (Auto Scaling)         │
+│  Java 21 + Virtual Threads + Spring Boot       │
+│  Server 1    Server 2    Server 3              │
+└────────────────────────────────────────────────┘
+        ↓                   ↓
+┌──────────────┐    ┌──────────────┐
+│    Redis     │    │    Kafka     │
+│   Pub/Sub    │    │   (Topic:    │
+│ (실시간 전달) │    │  chat-msgs)  │
+│              │    │ (영구 보관)   │
+└──────────────┘    └──────────────┘
+        ↓                   ↓
+┌──────────────┐    ┌──────────────┐
+│  WebSocket   │    │  Consumer    │
+│  (즉시 전달) │    │  (DB 저장)   │
+└──────────────┘    └──────────────┘
+                           ↓
+                    ┌──────────────┐
+                    │ PostgreSQL   │
+                    │ (최종 저장)  │
+                    └──────────────┘
+```
+
+#### 🔄 메시지 흐름
+
+**정상 시나리오:**
+```
+Client A → Server
+    ↓
+    ├─ Kafka 발행 (비동기, 영구 보관)
+    │   └─ Consumer → PostgreSQL (1-2초 후)
+    └─ Redis Pub/Sub 발행 (즉시, < 1ms)
+        └─ Client B 즉시 수신
+
+결과: 실시간성(Redis) + 안정성(Kafka) 동시 확보
+```
+
+**네트워크 끊김 시나리오:**
+```
+1. Client B 연결 끊김
+2. Client A가 메시지 10개 전송
+3. Redis: Client B 못받음 (휘발)
+4. Kafka: 모두 저장 (영구 보관)
+5. Client B 재연결
+6. Kafka에서 미수신 메시지 조회
+7. WebSocket으로 전송
+
+결과: 메시지 유실 0%
+```
+
+#### 💰 비용 분석
+
+**V2 하이브리드:**
+```
+Redis (cache.t3.medium): $50/월
+Kafka (3 Brokers): $225/월
+ZooKeeper (3 Nodes): $75/월
+총 비용: $350/월
+
+증가: $300/월
+```
+
+**ROI:**
+```
+메시지 유실 손실 (예상): $1,000+/월
+├─ 사용자 이탈
+├─ 분쟁 리스크
+└─ 브랜드 신뢰 하락
+
+Kafka 비용: $300/월
+
+ROI: 333%
+```
+
+#### ✅ 실무 사례
+
+| 서비스 | 구조 |
+|--------|------|
+| Slack | Redis Pub/Sub + Kafka |
+| Discord | Redis + Cassandra + Kafka |
+| 카카오톡 | 자체 MQ + HBase |
+
+> 💡 모든 대규모 채팅 서비스는 하이브리드 구조 사용
+
+---
+
+### 3.3 "왜 V1에는 Kafka를 도입하지 않았는가?"
+
+#### 💡 핵심 질문
+
+> "V2에서 Kafka가 필요하다면, 왜 V1부터 도입하지 않았나요?"
+
+#### ✅ 답변
+
+**1. 과도한 인프라 복잡도**
+
+```
+V1 (MVP):
+├─ 목표: 빠른 출시, 기능 검증
+├─ 개발 기간: 3개월
+└─ Kafka 도입 시:
+    ├─ Kafka + ZooKeeper 구축: 1-2주
+    ├─ 팀 학습: 2-4주
+    ├─ 테스트 및 최적화: 2-3주
+    └─ 총 추가 시간: 5-9주 (개발 기간 50% 증가)
+
+결론: MVP 출시 지연 → 비즈니스 리스크
+```
+
+**2. 비용**
+
+```
+V1 트래픽 (초기):
+├─ DAU: < 500명
+├─ AI 요청: < 10건/일
+└─ 이메일: < 50건/일
+
+@Async:
+├─ 비용: $0
+├─ 처리 가능: 충분
+
+Kafka:
+├─ 비용: $350/월
+├─ 처리 가능: 오버킬
+└─ 연간 비용: $4,200
+
+결론: 초기 단계에서 $4,200은 과도한 비용
+```
+
+**3. 학습 곡선**
+
+```
+팀 상황:
+├─ Spring Boot: 전원 경험
+├─ Kafka: 미경험
+└─ 학습 시간 필요
+
+Kafka 학습 항목:
+├─ Producer/Consumer API
+├─ Offset 관리
+├─ Partition 전략
+├─ Consumer Group 설계
+├─ ZooKeeper 운영
+└─ 모니터링 (Confluent Control Center 등)
+
+결론: 초기 팀 생산성 저하
+```
+
+**4. 오버엔지니어링 위험**
+
+```
+V1 실제 요구사항:
+├─ AI 요청: 10건/일
+├─ ThreadPool 8개로 충분
+└─ 메시지 유실 허용 가능 (재요청)
+
+Kafka 도입 시:
+├─ 처리 능력: 100K/s (오버킬)
+├─ 운영 복잡도: 10배 증가
+└─ 실질적 이점: 거의 없음
+
+결론: YAGNI 원칙 위배
+```
+
+#### 📊 Kafka 도입 시점 판단 기준
+
+| 지표 | V1 (MVP) | V2 (성장) | V3 (확장) |
+|------|----------|-----------|-----------|
+| **DAU** | < 500 | 5,000-50,000 | > 50,000 |
+| **채팅 중요도** | 낮음 | **높음** | **매우 높음** |
+| **메시지 유실** | 허용 | **불가** | **절대 불가** |
+| **AI 요청** | < 10/일 | < 500/일 | > 1,000/일 |
+| **비즈니스 리스크** | 낮음 | **높음** | **매우 높음** |
+| **예산** | < $100/월 | **> $350 가능** | > $500/월 |
+| **Kafka 도입** | ❌ | **✅ 채팅만** | ✅ 전체 |
+
+#### 💡 V2에서는 Kafka 도입
+
+**V1과 V2의 차이:**
+
+| 항목 | V1 | V2 |
+|------|----|----|
+| DAU | < 500 | 5,000-50,000 |
+| 채팅 중요도 | 낮음 | **높음** |
+| 메시지 유실 | 허용 | **불가** |
+| 비즈니스 리스크 | 낮음 | **높음** |
+| 예산 | < $100 | **> $350 가능** |
+
+**V2 Kafka 도입 근거:**
+1. ✅ 채팅이 핵심 기능으로 부상
+2. ✅ 현직자 상담 내용 유실 시 신뢰 하락
+3. ✅ 공채 시즌 Burst Traffic으로 메시지 폭증
+4. ✅ 예산 확보 ($350/월)
+
+결론: V1은 MVP 검증, V2부터 본격 운영 → Kafka 필수
+
+#### 🎯 단계별 전략의 장점
+
+**1. 점진적 복잡도 증가**
+```
+V1: 최소 기능 → 빠른 출시
+V2: 성능 개선 → Redis + Kafka (하이브리드)
+V3: 안정성 강화 → Kafka 확대
+
+각 단계마다 명확한 문제 정의 → 적절한 솔루션
+```
+
+**2. 팀 성장과 병행**
+```
+V1: Spring Boot 학습
+V2: Redis + Kafka 학습 (채팅만)
+V3: Kafka 확대 (모든 비동기 작업)
+
+무리한 동시 학습 방지
+```
+
+**3. 비용 최적화**
+```
+V1: @Async ($0)
+V2: Redis + Kafka ($350/월, 채팅만)
+V3: Redis + Kafka ($350/월, 전체)
+
+필요한 시점에 필요한 만큼만 투자
+```
+
+#### 💬 기술 리뷰 질문 대응
+
+**Q: "V1부터 Kafka를 도입했다면 V2 전환이 쉽지 않았을까요?"**
+> A: 이론적으로는 맞지만, 현실적으로는 V1 출시가 2-3개월 지연되었을 것입니다.  
+> MVP 단계에서는 빠른 시장 검증이 더 중요했고,  
+> 실제 트래픽 패턴을 확인한 후 적절한 솔루션을 선택하는 것이 리스크가 낮았습니다.
+
+**Q: "RabbitMQ를 V2에 도입하는 건 어떤가요?"**
+> A: RabbitMQ는 V2 요구사항(다중 서버, 비동기 큐)을 충족하지만,  
+> 채팅 메시지 영구 보관과 순서 보장 측면에서 Kafka가 더 적합했습니다.  
+> 또한 V3에서 모든 비동기 작업을 Kafka로 통합할 계획이므로,  
+> V2부터 Kafka를 도입하는 것이 장기적으로 더 효율적입니다.
+
+---
+
+### 3.4 단계별 메시지 큐 전략
+
+#### 📊 버전별 메시지 큐 전략 요약
+
+| 항목 | V1 | V2 | V3 |
+|------|----|----|-----|
+| **채팅 실시간** | STOMP (단일 서버) | STOMP + Redis Pub/Sub | STOMP + Redis + Kafka |
+| **채팅 영구 보관** | PostgreSQL | PostgreSQL + Kafka | PostgreSQL + Kafka |
+| **AI 생성 큐** | 동기 → @Async | **@Async + Virtual Threads** | **Kafka** |
+| **이메일 발송** | 동기 → @Async | **@Async + Virtual Threads** | **Kafka** |
+| **알림 발송** | 동기 → @Async | **@Async + Virtual Threads** | **Kafka** |
+| **Redis** | ❌ | ✅ (필수) | ✅ (필수) |
+| **RabbitMQ** | ❌ | ❌ | ❌ |
+| **Kafka** | ❌ | **✅ (채팅만)** | ✅ (전체) |
+
+#### 🎯 V2 vs V3 Kafka 사용 범위
+
+**V2: 채팅 메시지만**
+```
+Kafka Topics:
+└─ chat-messages (채팅 영구 보관)
+
+비동기 작업:
+├─ AI 생성: @Async + Virtual Threads
+├─ 이메일: @Async + Virtual Threads
+└─ 알림: @Async + Virtual Threads
+
+이유: 채팅만 메시지 유실이 크리티컬
+```
+
+**V3: 모든 비동기 작업 Kafka 통합**
+```
+Kafka Topics:
+├─ chat-messages (채팅)
+├─ ai-generation (AI 생성)
+├─ email-queue (이메일)
+└─ notification-queue (알림)
+
+이유:
+├─ 모든 작업에서 재처리 필요
+├─ 통합 모니터링
+└─ 인프라 효율 (Kafka 이미 있음)
+```
+
+#### 🎯 최종 권장 사항
+
+**V2: Redis + Kafka 하이브리드 (채팅만)**
+- 이유:
+  1. 채팅 메시지 유실 방지 (비즈니스 크리티컬)
+  2. 실시간성 유지 (Redis Pub/Sub)
+  3. 영구 보관 + 재처리 (Kafka)
+  4. AI/이메일은 Virtual Threads로 충분
+
+**V3: Redis + Kafka (전체 비동기 작업)**
+- 이유:
+  1. 채팅 안정성 (유실 방지, 순서 보장)
+  2. 비동기 큐 통합 (AI, 이메일, 알림)
+  3. 확장성 (Partition 병렬 처리)
+  4. 재처리 용이 (Offset 조정)
+
+---
+
+## 4. 버전별 고도화 전략
+
+### 4.1 V1 (MVP) - 최소 기능 구현
+
+#### 🎯 목표
+- 빠른 출시 (2주)
+- 기능 검증
+- 비용 최소화
+
+#### 🛠️ 기술 스택
+```
+언어: Java 21
+프레임워크: Spring Boot 3.4.x
+DB: PostgreSQL (단일 인스턴스)
+비동기 처리: 동기 → 점진적 @Async 도입
+서버: 단일 서버 (t3.medium)
+```
+
+#### 📊 적합 규모
+- DAU: < 500명
+- 동시 접속: < 100명
+- AI 요청: < 10건/일
+- 이메일 발송: < 50건/일
+
+#### 🔄 V2 전환 조건
+- ✅ DAU > 500명
+- ✅ 다중 서버 필요
+- ✅ 채팅 지연 발생
+- ✅ AI 요청 > 50건/일
+
+---
+
+### 4.2 V2 (Seasonality 대응 + 채팅 안정성) ⭐ **핵심 버전**
+
+#### 🎯 목표
+- **Burst Traffic 완벽 대응**
+- **채팅 메시지 유실 0%**
+- 다중 서버 지원
+- 성능 최적화
+
+#### 🛠️ 기술 스택 (핵심 변경)
+
+```
+언어: Java 21
+프레임워크: Spring Boot 3.4.x
+동시성: Virtual Threads ← 핵심 !
+비동기 처리: @Async + Virtual Thread Executor
+캐싱: Redis (Pub/Sub, Session, Cache)
+메시지 큐: Kafka (채팅 메시지만) ← 추가!
+DB: PostgreSQL (Read Replica 추가)
+서버: 다중 서버 (r5.2xlarge × 2)
+로드 밸런서: ALB
+```
+
+#### 🔧 Virtual Threads 구현
+
+**1. Executor 설정**
+**2. Service 코드 (변경 없음)**
+**3. Redis 통합**
+
+#### 🔧 Redis + Kafka 하이브리드 구현
+
+**1. Kafka 설정**
+**2. 채팅 메시지 발송 (하이브리드)**
+**3. Kafka Consumer (DB 저장)**
+**4. Redis Subscriber (실시간 전달)**
+
+
+**장점:**
+- ✅ 실시간성: Redis Pub/Sub (< 1ms)
+- ✅ 안정성: Kafka 영구 보관
+- ✅ 재처리: 네트워크 끊김 대응
+- ✅ 순서 보장: Partition 단위
+
+
+#### 📊 적합 규모
+- DAU: 500-8,000 (Normal), 30,000-50,000 (Peak)
+- 동시 접속: 100-500 (Normal), 5,000+ (Burst)
+- AI 요청: < 500건/일 (Normal), 5,000건/시간 (Burst)
+- 채팅 메시지: 10,000-50,000건/일
+- 이메일 발송: < 200건/일
+
+#### 🔄 V3 전환 조건
+- ✅ DAU > 50,000명 (지속)
+- ✅ AI 요청 > 1,000건/일 (지속)
+- ✅ 모든 비동기 작업에서 재처리 필요
+- ✅ 통합 모니터링 필요
+- ✅ 예산 > $825/월 가능
+
+---
+
+### 4.3 V3 (확장) - 안정성 강화
+
+#### 🎯 목표
+- 모든 비동기 작업 Kafka 통합
+- 완벽한 재처리 자동화
+- 통합 모니터링
+- 대규모 트래픽 대응
+
+#### 🛠️ 기술 스택 (V2 대비 변경)
+
+```
+V2:
+├─ Kafka: 채팅 메시지만
+└─ 비동기 작업: @Async + Virtual Threads
+
+V3 (변경):
+├─ Kafka: 모든 비동기 작업 통합 ← 확장
+    ├─ chat-messages (기존)
+    ├─ ai-generation (신규)
+    ├─ email-queue (신규)
+    └─ notification-queue (신규)
+└─ Virtual Threads: 웹 요청만 처리
+```
+
+#### 🏗️ V3 아키텍처
+
+```
+┌────────────────────────────────────────────────┐
+│              Client Layer                       │
+│  Web Client    Mobile App    현직자 앱         │
+└────────────────────────────────────────────────┘
+                    ↓
+┌────────────────────────────────────────────────┐
+│          Load Balancer (ALB)                    │
+└────────────────────────────────────────────────┘
+                    ↓
+┌────────────────────────────────────────────────┐
+│     Application Servers (Auto Scaling)         │
+│  Java 21 + Virtual Threads + Spring Boot       │
+│  Server 1    Server 2    Server 3              │
+└────────────────────────────────────────────────┘
+        ↓                   ↓
+┌──────────────┐    ┌──────────────┐
+│    Redis     │    │    Kafka     │
+│  - Pub/Sub   │    │  - AI 생성    │
+│  - Session   │    │  - 채팅 보관  │
+│  - Cache     │    │  - 이메일     │
+│              │    │  - 알림       │
+└──────────────┘    └──────────────┘
+        ↓                   ↓
+┌────────────────────────────────────────────────┐
+│         PostgreSQL (Primary + Replica)         │
+└────────────────────────────────────────────────┘
+```
+
+#### 🔧 Kafka 통합 (전체 비동기 작업)
+
+**1. AI 생성 큐**
+**2. 채팅 메시지 영구 보관 (V2에서 유지)**
 
 ---
 
 ## 📚 참고 자료
 
-- [Spring Boot 공식 문서](https://spring.io/projects/spring-boot)
-- [PostgreSQL 공식 문서](https://www.postgresql.org/docs/)
-- [QueryDSL 레퍼런스](http://querydsl.com/static/querydsl/latest/reference/html/)
-- [JWT 소개](https://jwt.io/introduction)
-- [RabbitMQ 튜토리얼](https://www.rabbitmq.com/getstarted.html)
-- [Spring Security 문서](https://docs.spring.io/spring-security/reference/)
-- [Redis 공식 문서](https://redis.io/documentation)
-- [WebSocket + STOMP](https://docs.spring.io/spring-framework/reference/web/websocket.html)
+- [Java 21 Release Notes](https://openjdk.org/projects/jdk/21/)
+- [Virtual Threads (JEP 444)](https://openjdk.org/jeps/444)
+- [Spring Boot 3.x Reference](https://docs.spring.io/spring-boot/docs/current/reference/html/)
+- [Spring Boot Virtual Threads](https://spring.io/blog/2022/10/11/embracing-virtual-threads)
+- [Kafka Documentation](https://kafka.apache.org/documentation/)
+- [Redis Pub/Sub](https://redis.io/docs/manual/pubsub/)
+- [Project Loom](https://wiki.openjdk.org/display/loom)
 
 ---
 
-**문서 버전**: v1.0  
-**최종 수정일**: 2025-01-12  
-**작성자**: BE: Eden  
+## 📋 요약
+
+### 핵심 기술 선정
+
+| 분류 | 선택 | 이유 |
+|------|------|------|
+| **언어** | Java 21 | Virtual Threads (Burst Traffic 대응) |
+| **프레임워크** | Spring Boot 3.4.4 | Virtual Threads 지원, 안정성 |
+| **동시성 모델** | Virtual Threads | Burst 5,000건 → 10초 처리 (약 400배 향상, 예상) |
+| **비동기 처리** | @Async + Virtual Threads | 코드 변경 없이 성능 향상 |
+| **캐싱** | Redis | Pub/Sub, Session, Cache |
+| **메시지 큐** | Kafka (V2부터) | 채팅 영구 보관 (V2), 전체 통합 (V3) |
+
+### 버전별 전략
+
+```
+V1 (MVP):
+├─ Java 21 + @Async
+└─ 빠른 출시, 비용 최소화
+
+V2 (Seasonality 대응 + 채팅 안정성): ⭐ 핵심
+├─ Java 21 + Virtual Threads
+├─ Redis + Kafka 하이브리드 (채팅만)
+└─ Burst Traffic 100% 처리 (예상)
+
+
+V3 (확장):
+├─ Kafka 확대 (모든 비동기 작업)
+├─ 통합 모니터링
+└─ 완벽한 안정성
+```
+
+---
+
+**문서 버전**: v4.0 (최종 수정)  
+**최종 수정일**: 2025-01-14  
+**작성자**: RE-FIT 백엔드 팀  
+**프로젝트**: RE-FIT - 현직자-구직자 매칭 플랫폼
+
+## 📝 수정 이력
+- v4.0 (2025-01-14): V2부터 Redis + Kafka 하이브리드 도입, "실측" 표현 제거 및 예상치로 변경
+- v3.0 (2025-01-14): Virtual Threads 중심 재구성, 비동기 처리 3-way 비교 추가
+- v2.0: 프로젝트명 YOUTIL → RE-FIT 변경
+- v1.0: 초안 작성
