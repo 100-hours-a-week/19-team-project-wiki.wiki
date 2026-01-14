@@ -1,7 +1,7 @@
 # REST API 설계 문서
 
 > **프로젝트**: 현직자-구직자 매칭 및 이력서 진단 플랫폼  
-> **작성일**: 2025-01-12  
+> **작성일**: 2025-01-13  
 > **API 버전**: v3
 > [Google spreadsheet](https://docs.google.com/spreadsheets/d/1Gym_w46flybbwfMCL6dTNHzsXftGXVu-4ljHGFZr0wU/edit?usp=sharing)
 ---
@@ -18,6 +18,7 @@
 8. [버전 관리](#8-버전-관리)
 9. [주요 엔드포인트 설계 근거](#9-주요-엔드포인트-설계-근거)
 10. [REST API Best Practices](#10-rest-api-best-practices)
+11. [PL 피드백 반영 사항](#11-pl-피드백-반영-사항)
 
 ---
 
@@ -39,7 +40,7 @@
 ```
 GET /api/v3/users/1
 GET /api/v3/resumes
-POST /api/v3/chat-rooms/1/messages
+POST /api/v3/chats/{chat_id}/messages
 ```
 
 **❌ Bad:**
@@ -58,12 +59,32 @@ POST /api/v3/sendMessage
 
 **리소스 간 관계를 URL로 표현:**
 ```
-GET /api/v3/chat-rooms/1/messages        # 채팅방 1의 메시지 목록
-POST /api/v3/chat-rooms/1/messages       # 채팅방 1에 메시지 생성
-GET /api/v3/experts/10/reviews           # 현직자 10의 리뷰 목록
+GET /api/v3/chats/{chat_id}/messages        # 채팅방의 메시지 목록
+POST /api/v3/chats/{chat_id}/messages       # 채팅방에 메시지 생성
+GET /api/v3/experts/{user_id}/reviews       # 현직자의 리뷰 목록
 ```
 
-#### 3) 복수형 사용
+#### 3) API URL과 ERD 테이블명 분리
+
+**중요: API URL은 도메인 관점, DB 테이블은 구현 관점**
+- API URL: 사용자/클라이언트 관점에서 이해하기 쉬운 리소스 표현
+- DB 테이블: 내부 구현 최적화를 위한 구조
+
+**예시:**
+```
+API: /api/v3/chats/{chat_id}/messages
+DB:  chat_rooms, chat_messages 테이블
+
+API: /api/v3/resumes/tasks
+DB:  resumes, tasks 테이블
+```
+
+**장점:**
+- API 변경 없이 내부 DB 구조 리팩토링 가능
+- 클라이언트에게 내부 구현 노출 방지
+- 도메인 중심의 명확한 API 설계
+
+#### 4) 복수형 사용
 
 **일관성을 위해 복수형 사용:**
 ```
@@ -80,13 +101,13 @@ GET /api/v3/resume     (X)
 
 ### 2.1 메서드별 특징
 
-| 메서드 | 용도 | Safe | Idempotent | Request Body |
-|--------|------|------|------------|--------------|
-| **GET** | 조회 | ✅ | ✅ | ❌ |
-| **POST** | 생성 | ❌ | ❌ | ✅ |
-| **PUT** | 전체 수정 | ❌ | ✅ | ✅ |
-| **PATCH** | 부분 수정 | ❌ | ✅ | ✅ |
-| **DELETE** | 삭제 | ❌ | ✅ | ❌ |
+| 메서드 | 용도 | Safe | Idempotent | Request Body | 주요 응답 코드 |
+|--------|------|------|------------|--------------|---------------|
+| **GET** | 조회 | ✅ | ✅ | ❌ | 200 |
+| **POST** | 생성/액션 | ❌ | ❌ | ✅ | 201, 202 |
+| **PUT** | 전체 수정 | ❌ | ✅ | ✅ | 200 |
+| **PATCH** | 부분 수정 | ❌ | ✅ | ✅ | 200 |
+| **DELETE** | 삭제 | ❌ | ✅ | ❌ | 200 |
 
 **용어 정리:**
 - **Safe**: 리소스를 변경하지 않음 (읽기 전용)
@@ -103,7 +124,7 @@ GET /api/v3/experts?keyword=네이버&cursor={cursor}&size=20
 GET /api/v3/resumes/1
 
 # 상태 조회
-GET /api/v3/resumes/12/auto-status
+GET /api/v3/resumes/tasks/{task_id}
 ```
 
 **설계 근거:**
@@ -111,30 +132,41 @@ GET /api/v3/resumes/12/auto-status
 - Body 없이 URL만으로 리소스 식별
 - 캐싱 가능 (브라우저/프록시)
 
-#### POST - 생성
-```
-# 리소스 생성
-POST /api/v3/resumes
-POST /api/v3/chat-requests
+#### POST - 생성 및 비동기 작업
 
-# 액션 수행 (예외적 사용)
-POST /api/v3/resumes/auto-fill      # PDF 파싱 액션
-POST /api/v3/reports/1/retry        # 재시도 액션
+**리소스 생성 (동기):**
+```
+POST /api/v3/resumes
+→ 201 Created
+```
+
+**비동기 작업 시작:**
+```
+POST /api/v3/resumes/tasks (async 모드)
+→ 202 Accepted
+
+POST /api/v3/reports
+→ 202 Accepted
 ```
 
 **설계 근거:**
-- 새로운 리소스 생성 시 사용
+- 새로운 리소스 생성 시: **201 Created**
+- 비동기 작업 시작 시: **202 Accepted**
 - 멱등성 없음 (매번 새로운 리소스 생성)
-- 201 Created 응답 + Location 헤더 (선택)
+
+**202 Accepted 사용 기준:**
+- 요청이 접수되었으나 처리가 완료되지 않음
+- 백그라운드에서 비동기로 처리 중
+- 클라이언트는 폴링으로 상태 확인 필요
 
 **언제 POST를 액션에 사용하는가?**
 - 단순 CRUD가 아닌 복잡한 비즈니스 로직
-- 예: 결제, 파싱, 재시도, 발송
+- 예: 파싱, 리포트 생성, 재시도
 
 #### PUT - 전체 교체
 ```
 # 리소스 전체 교체
-PUT /api/v3/resumes/1
+PUT /api/v3/resumes/{resume_id}
 PUT /api/v3/users/me/skills
 PUT /api/v3/users/me/jobs
 ```
@@ -144,24 +176,25 @@ PUT /api/v3/users/me/jobs
 - 요청에 없는 필드는 null/기본값으로 처리
 - 멱등성 보장 (같은 요청 반복 시 동일 결과)
 
-**예시: 기술 스택 전체 교체**
+**예시: 이력서 전체 수정**
 ```json
-PUT /api/v3/users/me/skills
+PUT /api/v3/resumes/{resume_id}
 {
-  "skills": [
-    { "skill_id": 1, "display_order": 1 },
-    { "skill_id": 2, "display_order": 2 }
-  ]
+  "title": "네이버 지원용",
+  "is_fresher": false,
+  "education_level": "대학교 졸업",
+  "content_json": { ... }
 }
 ```
-→ 기존 스킬 전체 삭제 후 새로 추가
+→ title을 포함한 모든 필드 전송 필요
 
 #### PATCH - 부분 수정
 ```
 # 특정 필드만 수정
 PATCH /api/v3/users/me/nickname
 PATCH /api/v3/users/me/introduction
-PATCH /api/v3/resumes/1/title
+PATCH /api/v3/resumes/{resume_id}/title
+PATCH /api/v3/chats/requests/{request_id}
 ```
 
 **설계 근거:**
@@ -175,18 +208,19 @@ PATCH /api/v3/resumes/1/title
 |---|-----|-------|
 | **수정 범위** | 전체 교체 | 부분 수정 |
 | **미포함 필드** | null/삭제 | 유지 |
+| **필수 필드** | 모든 필드 | 변경할 필드만 |
 | **사용 예** | 이력서 전체 수정 | 닉네임만 수정 |
 
 #### DELETE - 삭제
 ```
-DELETE /api/v3/resumes/1
-DELETE /api/v3/reports/11
+DELETE /api/v3/resumes/{resume_id}
+DELETE /api/v3/reports/{report_id}
 DELETE /api/v3/fcm-tokens
 ```
 
 **설계 근거:**
 - 리소스 삭제
-- 멱등성 보장 (이미 없어도 404 또는 200)
+- 멱등성 보장 (이미 없어도 200)
 - Soft Delete vs Hard Delete는 비즈니스 로직에서 처리
 
 ---
@@ -218,6 +252,12 @@ DELETE /api/v3/fcm-tokens
 ❌ /api/v3/expert
 ```
 
+**4. 내부 구현 용어 노출 금지**
+```
+❌ /api/v3/resumes/parse-jobs  (내부 구현 용어)
+✅ /api/v3/resumes/tasks       (도메인 용어)
+```
+
 ### 3.2 계층 구조
 
 **부모-자식 관계 표현:**
@@ -225,9 +265,9 @@ DELETE /api/v3/fcm-tokens
 /api/v3/{parent}/{parent_id}/{child}
 
 예시:
-GET /api/v3/chat-rooms/1/messages         # 채팅방 1의 메시지 목록
-GET /api/v3/experts/10/reviews            # 현직자 10의 리뷰
-POST /api/v3/chat-rooms/1/messages        # 채팅방 1에 메시지 생성
+GET /api/v3/chats/{chat_id}/messages         # 채팅방의 메시지 목록
+GET /api/v3/experts/{user_id}/reviews        # 현직자의 리뷰
+POST /api/v3/chats/{chat_id}/feedback        # 채팅의 피드백
 ```
 
 **깊이 제한:**
@@ -248,14 +288,16 @@ PATCH /api/v3/users/me/nickname   # 내 닉네임 수정
 
 **이유:** 매번 user_id를 전달하지 않아도 됨
 
-**2. 액션: 동사 사용 (예외)**
+**2. 상태 변경: body에 status 명시**
 ```
-POST /api/v3/resumes/auto-fill           # PDF 자동 파싱
-POST /api/v3/reports/1/retry             # 리포트 재생성
-PATCH /api/v3/chat-requests/1/accept     # 채팅 요청 수락
+PATCH /api/v3/chats/requests/{request_id}
+Body: { "status": "ACCEPTED" }
+
+PATCH /api/v3/chats/{chat_id}
+Body: { "status": "CLOSED" }
 ```
 
-**이유:** 단순 CRUD가 아닌 복잡한 비즈니스 로직
+**이유:** RESTful 원칙 준수 (리소스 상태 변경)
 
 ---
 
@@ -291,7 +333,7 @@ PATCH /api/v3/chat-requests/1/accept     # 채팅 요청 수락
 }
 ```
 
-**201 Created - 생성 성공:**
+**201 Created - 리소스 생성 성공:**
 ```json
 {
   "code": "CREATED",
@@ -302,50 +344,30 @@ PATCH /api/v3/chat-requests/1/accept     # 채팅 요청 수락
 }
 ```
 
-**204 No Content - 응답 데이터 없음:**
-- 삭제 성공 시 사용 (선택)
-- 본 프로젝트에서는 200 + data: null 사용
-
-### 4.3 에러 응답
-
-**400 Bad Request:**
+**202 Accepted - 비동기 작업 접수:**
 ```json
 {
-  "code": "BAD_REQUEST",
-  "message": "invalid_request",
+  "code": "ACCEPTED",
+  "message": "task_started",
   "data": {
-    "field": "nickname",
-    "reason": "닉네임은 2-20자입니다"
+    "task_id": "task_resume_abc123",
+    "status": "PROCESSING"
   }
 }
 ```
 
-**401 Unauthorized:**
-```json
-{
-  "code": "UNAUTHORIZED",
-  "message": "unauthorized",
-  "data": null
-}
-```
-
-**404 Not Found:**
-```json
-{
-  "code": "NOT_FOUND",
-  "message": "resume_not_found",
-  "data": null
-}
-```
-
-**409 Conflict:**
-```json
-{
-  "code": "CONFLICT",
-  "message": "nickname_duplicate",
-  "data": null
-}
-```
+**HTTP Status Code와 code 필드 일관성:**
+| HTTP Status | code 필드 |
+|-------------|-----------|
+| 200 | OK |
+| 201 | CREATED |
+| 202 | ACCEPTED |
+| 400 | BAD_REQUEST |
+| 401 | UNAUTHORIZED |
+| 403 | FORBIDDEN |
+| 404 | NOT_FOUND |
+| 409 | CONFLICT |
+| 429 | TOO_MANY_REQUESTS |
 
 ---
 
@@ -362,9 +384,66 @@ PATCH /api/v3/chat-requests/1/accept     # 채팅 요청 수락
 | 리소스 충돌 | 409 | CONFLICT | {resource}_conflict |
 | 서버 오류 | 500 | INTERNAL_SERVER_ERROR | internal_error |
 
-### 5.2 에러 메시지 설계
+### 5.2 BAD_REQUEST 에러 상세 명세
 
-**명확하고 구체적인 메시지:**
+**기본 구조:**
+```json
+{
+  "code": "BAD_REQUEST",
+  "message": "invalid_request",
+  "data": {
+    "field": "필드명",
+    "reason": "구체적인 사유"
+  }
+}
+```
+
+**필드 검증 실패:**
+```json
+{
+  "code": "BAD_REQUEST",
+  "message": "invalid_request",
+  "data": {
+    "field": "careers[0].end_date",
+    "reason": "end_date_must_be_after_start_date"
+  }
+}
+```
+
+**필수 필드 누락:**
+```json
+{
+  "code": "BAD_REQUEST",
+  "message": "missing_required_parameter",
+  "data": {
+    "field": "direction"
+  }
+}
+```
+
+**범위 초과:**
+```json
+{
+  "code": "BAD_REQUEST",
+  "message": "invalid_title",
+  "data": {
+    "reason": "length_out_of_range"
+  }
+}
+```
+
+**규칙 위반:**
+```json
+{
+  "code": "BAD_REQUEST",
+  "message": "nickname_rule_violation",
+  "data": null
+}
+```
+
+### 5.3 에러 메시지 설계 원칙
+
+**1. 명확하고 구체적으로:**
 ```json
 // ✅ Good
 {
@@ -384,7 +463,12 @@ PATCH /api/v3/chat-requests/1/accept     # 채팅 요청 수락
 }
 ```
 
-### 5.3 비즈니스 에러
+**2. data 필드 활용:**
+- 단순 에러: `data: null`
+- 추가 정보 필요: `data: { field, reason }`
+- 비즈니스 로직: `data: { max_limit, current_status }`
+
+### 5.4 비즈니스 에러
 
 **커스텀 에러 코드:**
 ```json
@@ -441,8 +525,7 @@ GET /api/v3/experts?cursor=eyJ1c2VyX2lkIjoxMCwibGFzdF9hY3RpdmVfYXQiOi4uLn0=&size
   "data": {
     "experts": [...],
     "next_cursor": "eyJ1c2VyX2lkIjoxMCwibGFzdF9hY3RpdmVfYXQiOi4uLn0=",
-    "has_more": true,
-    "size": 20
+    "has_more": true
   }
 }
 ```
@@ -473,23 +556,6 @@ GET /api/v3/experts?cursor=eyJ1c2VyX2lkIjoxMCwibGFzdF9hY3RpdmVfYXQiOi4uLn0=&size
 | **채팅 요청** | created_at DESC, id DESC | `{created_at, id}` |
 | **리포트 목록** | created_at DESC, id DESC | `{created_at, id}` |
 
-### 6.5 장단점
-
-**장점:**
-- ✅ 실시간 데이터 일관성 보장
-- ✅ 데이터 중복/누락 방지
-- ✅ 성능 우수 (인덱스 활용)
-- ✅ 무한 스크롤에 최적화
-
-**단점:**
-- ❌ 특정 페이지 직접 이동 불가
-- ❌ 전체 개수 제공 안 함
-
-**본 프로젝트 선택 이유:**
-- 모든 목록이 무한 스크롤 UI
-- 페이지 번호 이동 불필요
-- 실시간성 중요 (채팅, 알림)
-
 ---
 
 ## 7. 인증 및 권한
@@ -501,8 +567,27 @@ GET /api/v3/experts?cursor=eyJ1c2VyX2lkIjoxMCwibGFzdF9hY3RpdmVfYXQiOi4uLn0=&size
 Authorization: Bearer eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9...
 ```
 
+**토큰 갱신:**
+```
+POST /api/v3/auth/tokens
+Body: {
+  "refresh_token": "eyJ..."
+}
+
+Response 200:
+{
+  "code": "OK",
+  "message": "token_refreshed",
+  "data": {
+    "access_token": "new_access_token",
+    "refresh_token": "new_refresh_token"
+  }
+}
+```
+
 **설계 근거:**
 - Stateless 인증
+- 토큰을 리소스로 명시 (RESTful)
 - 서버 확장 용이
 - 모바일 앱 지원
 
@@ -519,23 +604,6 @@ Authorization: Bearer eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9...
 GET /api/v3/experts           # Optional (비로그인도 가능)
 GET /api/v3/users/me          # Required
 POST /api/v3/resumes          # Required
-```
-
-### 7.3 권한 검증
-
-**본인 리소스 접근:**
-```
-GET /api/v3/resumes/1         # 본인 이력서만 조회 가능
-DELETE /api/v3/resumes/1      # 본인 이력서만 삭제 가능
-```
-
-**역할 기반 권한:**
-```
-PATCH /api/v3/chat-requests/1/accept
-→ receiver(현직자)만 수락 가능
-
-POST /api/v3/chat-rooms/1/feedback
-→ receiver(현직자)만 작성 가능
 ```
 
 ---
@@ -555,168 +623,186 @@ POST /api/v3/chat-rooms/1/feedback
 - 하위 호환성 유지
 - 점진적 마이그레이션 가능
 
-**버전 업그레이드 시나리오:**
-```
-/api/v3/users  (현재)
-/api/v4/users  (새 버전)
-```
-
-### 8.2 Deprecation 전략
-
-**단계적 제거:**
-1. 새 버전 출시 (v4)
-2. 구 버전 Deprecation 공지 (v3)
-3. 6개월 병행 운영
-4. 구 버전 제거 (v3)
-
 ---
 
 ## 9. 주요 엔드포인트 설계 근거
 
-### 9.1 이력서 자동 등록
+### 9.1 이력서 파싱 (동기/비동기)
 
-**V1: 동기 처리**
+**통합 엔드포인트:**
 ```
-POST /api/v3/resumes/auto-fill
-
-→ 사용자가 10초 대기
-→ 즉시 파싱 결과 반환
-```
-
-**설계 근거:**
-- MVP 단계에서 구현 간단
-- 사용자 대기 시간이 있지만 허용 가능 (10초)
-- 상태 관리 불필요
-
-**V2: 비동기 처리**
-```
-POST /api/v3/resumes/auto
-→ 즉시 응답: { resume_id, status: "PROCESSING" }
-
-GET /api/v3/resumes/12/auto-status (폴링)
-→ { status: "COMPLETED", progress: 100 }
-```
-
-**설계 근거:**
-- UX 개선 (즉시 응답)
-- 폴링으로 상태 확인
-- 실패 시 재시도 가능
-
-### 9.2 채팅 요청 수락/거절
-```
-PATCH /api/v3/chat-requests/1/accept
-PATCH /api/v3/chat-requests/1/reject
-```
-
-**설계 근거:**
-- 상태 변경이므로 PATCH 사용
-- URL에 액션 명시 (accept/reject)
-- 단순 CRUD가 아닌 비즈니스 로직
-
-**대안 설계:**
-```
-PATCH /api/v3/chat-requests/1
-{ "status": "ACCEPTED" }
-```
-
-**선택한 이유:**
-- 더 명확하고 직관적
-- 잘못된 상태 전환 방지
-- 비즈니스 로직 강제
-
-### 9.3 알림 목록
-```
-GET /api/v3/notifications?cursor={cursor}&size=20
-```
-
-**정렬 전략:**
-```sql
-ORDER BY is_read ASC, created_at DESC, id DESC
-```
-
-**설계 근거:**
-- 안 읽은 알림 먼저 표시 (is_read=false)
-- 각 그룹 내에서 최신순
-- 커서 기반 페이지네이션 (무한 스크롤)
-
-**Cursor 구조:**
-```json
-{
-  "is_read": true,
-  "created_at": "2025-01-10T09:00:00",
-  "id": 1
+POST /api/v3/resumes/tasks
+Body: {
+  "file_url": "https://cdn.example.com/resume.pdf",
+  "mode": "sync"  // 또는 "async"
 }
 ```
 
-### 9.4 현직자 검색
+**동기 모드 (mode: "sync"):**
 ```
-GET /api/v3/experts?keyword=네이버&job_id=1&verified=true&cursor={cursor}&size=20
-```
-
-**필터링:**
-- keyword: 닉네임, 자기소개, 스킬명, 직무명 검색
-- job_id: 직무 필터
-- skill_id: 스킬 필터
-- verified: 인증 여부 필터
-
-**정렬:**
-```sql
-ORDER BY last_active_at DESC, user_id DESC
-```
-
-**설계 근거:**
-- 최근 활동 현직자 우선
-- user_id로 2차 정렬 (고유성 보장)
-- 커서 페이지네이션 (무한 스크롤)
-
-**Cursor 구조:**
-```json
+Response 200 OK:
 {
-  "user_id": 10,
-  "last_active_at": "2025-01-07T09:30:00"
+  "code": "OK",
+  "message": "auto_fill_success",
+  "data": {
+    "is_fresher": false,
+    "education_level": "대학교 졸업",
+    "careers": [...],
+    "projects": [...]
+  }
 }
 ```
 
-### 9.5 채팅 요청 목록
+**비동기 모드 (mode: "async"):**
 ```
-GET /api/v3/chat-requests/received?cursor={cursor}&size=20&status=PENDING
-GET /api/v3/chat-requests/sent?cursor={cursor}&size=20
-```
-
-**정렬:**
-```sql
-ORDER BY created_at DESC, id DESC
-```
-
-**설계 근거:**
-- 최신 요청 먼저 표시
-- status 필터링 지원 (PENDING, ACCEPTED, REJECTED)
-- 커서 기반 페이지네이션
-
-**Cursor 구조:**
-```json
+Response 202 ACCEPTED:
 {
-  "id": 5,
-  "created_at": "2025-01-10T14:00:00"
+  "code": "ACCEPTED",
+  "message": "task_started",
+  "data": {
+    "task_id": "task_resume_abc123",
+    "type": "RESUME_PARSING",
+    "status": "PROCESSING"
+  }
 }
 ```
 
-### 9.6 파일 업로드 (Presigned URL)
+**파싱 상태 조회 (비동기 전용):**
 ```
-1. POST /api/v3/uploads/presigned-url
-   → { upload_url, file_url }
+GET /api/v3/resumes/tasks/{task_id}
 
-2. PUT {upload_url} (클라이언트 → S3 직접)
-   Body: 파일 바이너리
+Response 200 (진행중):
+{
+  "code": "OK",
+  "message": "success",
+  "data": {
+    "task_id": "task_001",
+    "type": "RESUME_PARSING",
+    "status": "PROCESSING",
+    "progress": 30
+  }
+}
 
-3. PATCH /api/v3/users/me/profile-image
-   Body: { profile_image_url: file_url }
+Response 200 (완료):
+{
+  "code": "OK",
+  "message": "success",
+  "data": {
+    "task_id": "task_001",
+    "type": "RESUME_PARSING",
+    "status": "COMPLETED",
+    "progress": 100,
+    "result": { ... }
+  }
+}
 ```
 
 **설계 근거:**
-- 서버 부하 감소 (직접 업로드)
-- 대용량 파일 처리 효율적
-- 보안 (5분 제한 URL)
+1. **리소스 분리**: 파싱 작업(`tasks`)과 이력서(`resumes`)를 독립적으로 관리
+2. **내부 구현 숨김**: `parse-jobs` 대신 `tasks`로 추상화
+3. **202 Accepted**: 비동기 작업 시작을 명확히 표현
+4. **폴링 지원**: task_id로 상태 조회
+
+### 9.2 채팅 요청 통합
+
+**단일 엔드포인트로 통합:**
+```
+POST /api/v3/chats
+Body: {
+  "receiver_id": 10,
+  "resume_id": 1,
+  "request_type": "FEEDBACK",  // 또는 "COFFEE_CHAT"
+  "job_post_url": "https://..."
+}
+```
+
+**설계 근거:**
+- 피드백/커피챗을 하나의 채팅 요청으로 통합
+- `request_type` 필드로 타입 구분
+- API 중복 제거
+
+### 9.3 채팅-피드백-리뷰 도메인 계층
+
+**도메인 구조:**
+```
+/api/v3/chats                          # 채팅 목록
+/api/v3/chats/{chat_id}                # 채팅 상세
+/api/v3/chats/{chat_id}/messages       # 채팅의 메시지
+/api/v3/chats/{chat_id}/feedback       # 채팅의 피드백
+/api/v3/chats/{chat_id}/reviews        # 채팅의 리뷰
+```
+
+**설계 근거:**
+- 채팅을 중심 도메인으로 설정
+- 피드백과 리뷰는 채팅의 하위 리소스
+- 명확한 계층 구조
+
+### 9.4 리포트 생성 및 재시도
+
+**리포트 생성:**
+```
+POST /api/v3/reports
+Body: {
+  "chat_id": 1,
+  "resume_id": 1,
+  "job_post_url": "https://..."
+}
+
+Response 202 ACCEPTED:
+{
+  "code": "ACCEPTED",
+  "message": "report_generation_started",
+  "data": {
+    "report_id": 1,
+    "status": "PROCESSING"
+  }
+}
+```
+
+**리포트 재시도:**
+```
+PATCH /api/v3/reports/{report_id}
+Body: {
+  "status": "PROCESSING"
+}
+
+Response 202 ACCEPTED:
+{
+  "code": "ACCEPTED",
+  "message": "retry_started",
+  "data": {
+    "report_id": 12,
+    "status": "PROCESSING"
+  }
+}
+```
+
+**설계 근거:**
+- 비동기 작업은 202 ACCEPTED 사용
+- 재시도는 상태 변경(PATCH)으로 표현
+- 일관된 비동기 처리 패턴
+
+### 9.5 알림 전체 읽음
+```
+PATCH /api/v3/notifications
+Body: {
+  "is_read": true
+}
+
+Response 200:
+{
+  "code": "OK",
+  "message": "read_all_success",
+  "data": {
+    "updated_count": 5
+  }
+}
+```
+
+**설계 근거:**
+- 쿼리 파라미터 불필요
+- Body의 `is_read: true`로 의도 명확
+- 암묵적으로 안 읽은 알림만 대상
 
 ---
 
@@ -728,6 +814,7 @@ ORDER BY created_at DESC, id DESC
 - 명사 사용
 - 복수형
 - 소문자 + 하이픈
+- 내부 구현 용어 노출 금지
 
 **필드 이름:**
 - snake_case 사용 (JSON)
@@ -760,123 +847,131 @@ GET /api/v3/notifications → ORDER BY is_read ASC, created_at DESC
 GET /api/v3/experts?keyword=네이버
 ```
 
-### 10.3 커서 페이지네이션 Best Practices
+### 10.3 비동기 작업 처리 패턴
 
-**1. 첫 페이지는 cursor 없이 요청**
+**1. 작업 시작 - 202 Accepted**
 ```
-GET /api/v3/experts?size=20
+POST /api/v3/resumes/tasks (async)
+→ 202 ACCEPTED
+
+POST /api/v3/reports
+→ 202 ACCEPTED
 ```
 
-**2. 다음 페이지는 next_cursor 사용**
+**2. 상태 조회 - Polling**
 ```
-GET /api/v3/experts?cursor={next_cursor}&size=20
+GET /api/v3/resumes/tasks/{task_id}
+GET /api/v3/reports/{report_id}
 ```
 
-**3. has_more로 종료 판단**
+**3. 완료 확인 - status 필드**
 ```json
 {
+  "status": "PROCESSING",  // 진행중
+  "status": "COMPLETED",   // 완료
+  "status": "FAILED"       // 실패
+}
+```
+
+---
+
+## 11. PL 피드백 반영 사항
+
+### 11.1 토큰 갱신 API RESTful 개선
+**변경:**
+- 기존: `/api/v3/auth/refresh` ❌
+- 변경: `/api/v3/auth/tokens` ✅
+
+**이유:** 토큰을 리소스로 명시하여 RESTful 원칙 준수
+
+---
+
+### 11.2 이력서 파싱 네이밍 개선
+**변경:**
+- 기존: `/api/v3/resumes/parse-jobs` ❌
+- 변경: `/api/v3/resumes/tasks` ✅
+
+**이유:** 내부 구현(`parse_job`) 노출 방지, 도메인 용어 사용
+
+---
+
+### 11.3 API URL과 ERD 테이블명 분리
+**원칙 확립:**
+- API URL: 도메인 관점의 리소스 표현
+- DB 테이블: 내부 구현 최적화
+
+**예시:**
+```
+API: /api/v3/chats/{chat_id}/messages
+DB:  chat_rooms, chat_messages
+
+API: /api/v3/resumes/tasks
+DB:  resumes, tasks
+```
+
+---
+
+### 11.4 이력서 파싱과 조회 분리
+**구조:**
+```
+POST /api/v3/resumes/tasks          # 파싱 작업 생성
+GET  /api/v3/resumes/tasks/{task_id} # 파싱 상태 조회
+POST /api/v3/resumes                 # 이력서 저장
+GET  /api/v3/resumes/{resume_id}     # 이력서 조회
+```
+
+**이유:** 파싱 작업과 이력서 리소스를 독립적으로 관리
+
+---
+
+### 11.5 채팅 요청 API 통합
+**변경:**
+```
+POST /api/v3/chats
+Body: {
+  "request_type": "FEEDBACK"  // 또는 "COFFEE_CHAT"
+}
+```
+
+**이유:** 단일 API에서 타입으로 구분
+
+---
+
+### 11.6 도메인 관계 명확화
+**계층 구조:**
+```
+/api/v3/chats/{chat_id}/feedback     # 채팅의 피드백
+/api/v3/chats/{chat_id}/reviews      # 채팅의 리뷰
+```
+
+**이유:** 채팅을 중심 도메인으로 설정
+
+---
+
+### 11.7 비동기 작업 202 Accepted 사용
+**적용 API:**
+- `POST /api/v3/resumes/tasks` (async) → 202
+- `POST /api/v3/reports` → 202
+- `PATCH /api/v3/reports/{report_id}` → 202
+
+**이유:** 비동기 작업 시작을 명확히 표현
+
+---
+
+### 11.8 BAD_REQUEST 에러 명세 정리
+**표준 형식:**
+```json
+{
+  "code": "BAD_REQUEST",
+  "message": "invalid_request",
   "data": {
-    "experts": [...],
-    "next_cursor": null,
-    "has_more": false  // 더 이상 없음
+    "field": "careers[0].end_date",
+    "reason": "end_date_must_be_after_start_date"
   }
 }
 ```
 
-**4. cursor는 불투명한 문자열**
-- 클라이언트는 cursor 내용을 파싱하지 않음
-- 서버에서 반환한 cursor를 그대로 사용
-- Base64 인코딩으로 내부 구조 숨김
-
-### 10.4 Rate Limiting
-
-**헤더로 제한 정보 제공:**
-```
-X-RateLimit-Limit: 1000
-X-RateLimit-Remaining: 999
-X-RateLimit-Reset: 1640000000
-```
-
-**429 Too Many Requests:**
-```json
-{
-  "code": "TOO_MANY_REQUESTS",
-  "message": "rate_limit_exceeded",
-  "data": {
-    "retry_after_seconds": 60
-  }
-}
-```
-
-### 10.5 HATEOAS (선택)
-
-**링크 제공:**
-```json
-{
-  "code": "OK",
-  "data": {
-    "id": 1,
-    "title": "네이버 지원용",
-    "_links": {
-      "self": "/api/v3/resumes/1",
-      "update": "/api/v3/resumes/1",
-      "delete": "/api/v3/resumes/1"
-    }
-  }
-}
-```
-
-**본 프로젝트 적용:**
-- V1에서는 미적용 (복잡도 증가)
-- V2 이후 필요 시 검토
-
-### 10.6 문서화
-
-**Swagger/OpenAPI 필수:**
-- `/swagger-ui.html` 제공
-- 자동 생성 문서
-- API 테스트 UI
-
-**장점:**
-- 프론트엔드 팀과 계약 공유
-- API 변경 시 즉시 반영
-- Mock 서버 불필요
-
-### 10.7 커서 페이지네이션 구현 팁
-
-**1. 복합 인덱스 필수**
-```sql
--- 현직자 목록
-CREATE INDEX idx_expert_cursor 
-ON users(last_active_at DESC, user_id DESC);
-
--- 알림 목록
-CREATE INDEX idx_notification_cursor 
-ON notifications(is_read ASC, created_at DESC, id DESC);
-```
-
-**2. WHERE 절 구성**
-```sql
--- 첫 페이지
-SELECT * FROM users
-WHERE user_type = 'EXPERT'
-ORDER BY last_active_at DESC, user_id DESC
-LIMIT 20;
-
--- 다음 페이지 (cursor = {user_id: 10, last_active_at: "2025-01-07T09:30:00"})
-SELECT * FROM users
-WHERE user_type = 'EXPERT'
-  AND (
-    last_active_at < '2025-01-07T09:30:00'
-    OR (last_active_at = '2025-01-07T09:30:00' AND user_id < 10)
-  )
-ORDER BY last_active_at DESC, user_id DESC
-LIMIT 20;
-```
-
-**3. 고유성 보장**
-- 정렬 조건에 고유 식별자 포함 (id, user_id 등)
-- 동일한 정렬 값이 여러 개일 때 누락 방지
+**원칙:** 모든 400 에러는 일관된 구조 사용
 
 ---
 
@@ -886,19 +981,12 @@ LIMIT 20;
 - [REST API Tutorial](https://restfulapi.net/)
 - [Microsoft REST API Guidelines](https://github.com/microsoft/api-guidelines)
 - [Google API Design Guide](https://cloud.google.com/apis/design)
-- [Atlassian REST API Design](https://developer.atlassian.com/server/framework/atlassian-sdk/rest-api-design-guidelines/)
 
 **HTTP 표준:**
 - [RFC 7231 - HTTP/1.1 Semantics](https://tools.ietf.org/html/rfc7231)
-- [RFC 7232 - HTTP/1.1 Conditional Requests](https://tools.ietf.org/html/rfc7232)
 
 **커서 페이지네이션:**
-- [Cursor-based Pagination](https://jsonapi.org/profiles/ethanresnick/cursor-pagination/)
 - [Slack API - Cursor-based pagination](https://api.slack.com/docs/pagination#cursors)
-- [Cursor Pagination Best Practices](https://www.sitepoint.com/paginating-real-time-data-cursor-based-pagination/)
-
-**버전 관리:**
-- [API Versioning](https://www.baeldung.com/rest-versioning)
 
 ---
 
@@ -907,8 +995,9 @@ LIMIT 20;
 | 버전 | 날짜 | 변경 사항 |
 |------|------|----------|
 | v1.0 | 2025-01-12 | 초기 작성 |
+| v1.1 | 2025-01-13 | PL 피드백 반영 (토큰 API, 파싱 네이밍, 비동기 202, 에러 명세 등) |
 
 ---
 
-**문서 작성자**: BE: EDEN
-**최종 검토일**: 2025-01-12
+**문서 작성자**: BE Team  
+**최종 검토일**: 2025-01-13
