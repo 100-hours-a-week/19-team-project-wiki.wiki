@@ -222,7 +222,7 @@ WebSocket 세션 스토어와 Pub/Sub 기능을 위해 Redis가 필요합니다.
 
 MAU 10만 규모를 고려하여 Dev/Prod 환경을 분리한 아키텍처입니다:
 
-<img width="1000" height="750" alt="yhhFYMAAAAGSURBVAMALJtVasdrDa4AAAAASUVORK5CYII" src="https://github.com/user-attachments/assets/2646d819-4d12-42d9-8613-bed8a2629084" />
+<img width="1000" height="700" alt="yhhFYMAAAAGSURBVAMALJtVasdrDa4AAAAASUVORK5CYII" src="https://github.com/user-attachments/assets/2646d819-4d12-42d9-8613-bed8a2629084" />
 
 ### 1.2 서비스 간 통신 흐름도
 
