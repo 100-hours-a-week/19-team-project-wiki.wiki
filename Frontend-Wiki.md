@@ -3,13 +3,14 @@
 ### [서비스 바로가기](여기에_서비스_URL_삽입)
 [Frontend Repository](https://github.com/100-hours-a-week/19-team-project-fe)
 
-## 4단계 기술스펙 (26.01.14)
+## 3단계 기술스펙 (26.01.14)
 [공통 도메인 기술스펙](https://alike-mollusk-f99.notion.site/FE-Technical-Specification-2e64457255fc80ac94e1c855bf43673e)
 <br>
 [Auth](https://alike-mollusk-f99.notion.site/FE-Auth-Technical-Specification-2e74457255fc80de98c8c5548631323d?pvs=73)
 [채팅](https://alike-mollusk-f99.notion.site/FE-Chat-Technical-Specification-2e74457255fc805aa754cdc3957bdb6d?pvs=73)
 [레포트](https://alike-mollusk-f99.notion.site/FE-Report-Technical-Specification-2e74457255fc8041a38dfcb9f3cb3fe5?pvs=73)
 
+[4단계 초안](https://alike-mollusk-f99.notion.site/4-2e84457255fc80a18928f31e110d0b8c?pvs=74)
 
 ## 목차
 > - [개발 일정](#개발-일정)
