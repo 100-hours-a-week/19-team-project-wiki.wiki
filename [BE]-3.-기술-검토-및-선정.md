@@ -17,16 +17,19 @@
    - 2.2 AOP/DI 구현 방식 비교
    - 2.3 Spring Boot 버전 선정
    - 2.4 비동기 처리 모델 선택 ⭐ **핵심**
-3. [메시지 큐 선정](#3-메시지-큐-선정)
-   - 3.1 RabbitMQ vs Kafka 상세 비교
-   - 3.2 Redis + Kafka 하이브리드 전략 (V2부터 도입)
-   - 3.3 "왜 V1에는 Kafka를 도입하지 않았는가?"
-   - 3.4 단계별 메시지 큐 전략
-4. [버전별 고도화 전략](#4-버전별-고도화-전략)
-   - 4.1 V1 (MVP)
-   - 4.2 V2 (Seasonality 대응 + 채팅 안정성) ⭐ **핵심**
-   - 4.3 V3 (확장)
-
+3. [데이터베이스 선정](#3-데이터베이스-선정) ⭐ **신규**
+   - 3.1 PostgreSQL vs MySQL vs MongoDB
+   - 3.2 하이브리드 전략 (PostgreSQL + MongoDB)
+   - 3.3 버전별 DB 전략
+4. [메시지 큐 선정](#4-메시지-큐-선정)
+   - 4.1 RabbitMQ vs Kafka 상세 비교
+   - 4.2 Redis + Kafka 하이브리드 전략 (V2부터 도입)
+   - 4.3 "왜 V1에는 Kafka를 도입하지 않았는가?"
+   - 4.4 단계별 메시지 큐 전략
+5. [버전별 고도화 전략](#5-버전별-고도화-전략)
+   - 5.1 V1 (MVP)
+   - 5.2 V2 (Seasonality 대응 + 채팅 안정성) ⭐ **핵심**
+   - 5.3 V3 (확장)
 ---
 
 ## 🎯 RE-FIT 서비스 특성
@@ -1424,9 +1427,243 @@ Spring Data JPA:
 
 ---
 
-## 3. 메시지 큐 선정
+## 3. 데이터베이스 선정
 
-### 3.1 RabbitMQ vs Kafka 상세 비교
+### 3.1 📊 PostgreSQL vs MySQL vs MongoDB
+
+#### 기본 특성 비교
+
+| 항목 | PostgreSQL | MySQL | MongoDB |
+|------|-----------|-------|---------|
+| **타입** | 관계형 (RDBMS) | 관계형 (RDBMS) | 문서형 (NoSQL) |
+| **ACID** | ✅ 완벽 | ✅ 완벽 | ⚠️ 제한적 |
+| **트랜잭션** | ✅ 강력 | ✅ 강력 | ⚠️ 4.0+ 지원 |
+| **JSON 지원** | ✅ JSONB (인덱싱) | ⚠️ 제한적 | ✅ 네이티브 |
+| **복잡 쿼리** | ⭐⭐⭐⭐⭐ | ⭐⭐⭐⭐ | ⭐⭐⭐ |
+| **확장성** | ⭐⭐⭐⭐ | ⭐⭐⭐⭐ | ⭐⭐⭐⭐⭐ |
+| **Spring 통합** | ✅ JPA | ✅ JPA | ⚠️ 별도 설정 |
+
+---
+
+### 🎯 RE-FIT 데이터 특성 분석
+
+#### 1. 트랜잭션 중심 데이터 (RDBMS 필수)
+```
+사용자 관리:
+├─ User (회원)
+├─ Profile (프로필)
+├─ Auth (인증)
+└─ 특징: 정규화, 외래키, 트랜잭션 필수
+
+채팅:
+├─ ChatRoom (채팅방)
+├─ ChatMessage (메시지)
+├─ Participant (참여자)
+└─ 특징: 복잡한 JOIN, 트랜잭션
+
+매칭:
+├─ Match (매칭)
+├─ MatchRequest (요청)
+├─ Review (리뷰)
+└─ 특징: 참조 무결성 중요
+
+결론: PostgreSQL/MySQL 필수
+```
+
+#### 2. 비정형 데이터 (NoSQL 적합)
+```
+AI 분석 리포트:
+├─ 구조: JSON (매번 다름)
+├─ 예시:
+    {
+      "overall_score": 85,
+      "strengths": ["경력 명확", "프로젝트 우수"],
+      "weaknesses": ["자격증 부족"],
+      "sections": {
+        "experience": { "score": 90, ... },
+        "education": { "score": 80, ... },
+        "skills": { "score": 85, ... }
+      },
+      "suggestions": [...],
+      "ai_version": "v2.3"
+    }
+├─ 특징:
+    ├─ 스키마 변경 빈번 (AI 모델 업데이트)
+    ├─ 복잡한 중첩 구조
+    ├─ JOIN 불필요
+    └─ 읽기 >> 쓰기
+
+결론: MongoDB 적합
+```
+
+---
+
+### 3.2 🏗️ 하이브리드 전략 (PostgreSQL + MongoDB)
+
+#### PostgreSQL (Main DB)
+
+**담당 데이터:**
+- 사용자, 인증, 프로필
+- 채팅 (메시지, 방)
+- 매칭, 리뷰
+- 결제, 구독
+
+**선정 근거:**
+```
+✅ Spring JPA 완벽 호환
+✅ 트랜잭션 필수 데이터
+✅ JSONB로 일부 유연성 확보
+✅ 팀 경험 풍부
+```
+
+#### MongoDB (분석 리포트 전용)
+
+**담당 데이터:**
+- AI 이력서 분석 리포트
+- 면접 준비 가이드 (AI 생성)
+- 추천 직무 리포트
+
+**선정 근거:**
+```
+✅ 스키마 유연성 (AI 모델 변경)
+✅ JSON 네이티브 지원
+✅ 빠른 읽기 성능
+✅ 수평 확장 용이
+```
+
+**구현 예시:**
+```java
+// PostgreSQL: 메타 정보
+@Entity
+public class ResumeAnalysis {
+    @Id
+    private Long id;
+    private Long userId;
+    private String mongoReportId;  // ← MongoDB 참조
+    private AnalysisStatus status;
+    private LocalDateTime createdAt;
+}
+
+// MongoDB: 실제 리포트
+@Document(collection = "analysis_reports")
+public class AnalysisReport {
+    @Id
+    private String id;
+    private Long analysisId;  // ← PostgreSQL 역참조
+    private Map report;  // 유연한 구조
+    private String aiVersion;
+}
+
+// Service
+@Service
+public class AnalysisService {
+    
+    private final AnalysisRepository pgRepo;  // PostgreSQL
+    private final ReportRepository mongoRepo;  // MongoDB
+    
+    @Transactional
+    public void saveAnalysis(Long userId, Map report) {
+        // 1. PostgreSQL: 메타 정보 저장
+        ResumeAnalysis analysis = new ResumeAnalysis(userId);
+        analysis = pgRepo.save(analysis);
+        
+        // 2. MongoDB: 리포트 저장
+        AnalysisReport mongoReport = new AnalysisReport(analysis.getId(), report);
+        mongoReport = mongoRepo.save(mongoReport);
+        
+        // 3. PostgreSQL: MongoDB ID 연결
+        analysis.setMongoReportId(mongoReport.getId());
+        pgRepo.save(analysis);
+    }
+}
+```
+
+---
+
+### 3.3 📊 버전별 DB 전략
+
+#### V1 (MVP): PostgreSQL Only
+```
+구성: PostgreSQL 단일 인스턴스
+저장:
+├─ 모든 데이터 PostgreSQL
+├─ 리포트도 JSONB 컬럼 사용
+└─ 비용: $15/월 (db.t3.micro)
+
+장점:
+✅ 단순한 구조
+✅ 트랜잭션 일관성
+✅ 학습 비용 없음
+
+단점:
+⚠️ 리포트 스키마 변경 시 마이그레이션
+⚠️ 복잡한 JSON 쿼리 성능 저하
+```
+
+#### V2 (성장): PostgreSQL + MongoDB
+```
+구성:
+├─ PostgreSQL (Primary + Replica)
+└─ MongoDB (단일 인스턴스)
+
+저장:
+├─ PostgreSQL: 트랜잭션 데이터
+└─ MongoDB: AI 리포트
+
+비용:
+├─ PostgreSQL: $60/월
+├─ MongoDB: $25/월
+└─ 총: $85/월
+
+도입 시점:
+├─ AI 리포트 스키마 변경 빈번
+├─ 리포트 조회 성능 저하
+└─ 복잡한 JSON 쿼리 필요
+```
+
+#### V3 (확장): PostgreSQL + MongoDB Cluster
+```
+구성:
+├─ PostgreSQL (Primary + 2 Replicas)
+└─ MongoDB (3 Node Replica Set)
+
+비용:
+├─ PostgreSQL: $150/월
+├─ MongoDB: $100/월
+└─ 총: $250/월
+```
+
+---
+
+### 💡 "왜 MySQL이 아닌 PostgreSQL?"
+
+| 기능 | PostgreSQL | MySQL |
+|------|-----------|-------|
+| **JSONB** | ✅ 인덱싱 가능 | ⚠️ JSON만 (느림) |
+| **Full Text Search** | ✅ 강력 | ⚠️ 제한적 |
+| **Window Functions** | ✅ 완벽 | ✅ 8.0+ |
+| **확장성** | ✅ Extension | ⚠️ 제한적 |
+| **Spring 통합** | ✅ 동일 | ✅ 동일 |
+
+**결론:**
+- JSONB 성능: PostgreSQL >> MySQL
+- RE-FIT은 JSONB 활용 빈번 (리포트, 설정)
+- 장기적으로 PostgreSQL이 유리
+
+---
+
+### 🎯 최종 선택
+
+| 용도 | 선택 | 이유 |
+|------|------|------|
+| **Main DB** | PostgreSQL | 트랜잭션, JSONB, 확장성 |
+| **분석 리포트** | MongoDB (V2+) | 스키마 유연성, 성능 |
+
+---
+
+## 4. 메시지 큐 선정
+
+### 4.1 RabbitMQ vs Kafka 상세 비교
 
 #### 📊 기본 특성 비교
 
@@ -1453,7 +1690,7 @@ Spring Data JPA:
 
 ---
 
-### 3.2 Redis + Kafka 하이브리드 전략 (V2부터 도입)
+### 4.2 Redis + Kafka 하이브리드 전략 (V2부터 도입)
 
 #### 🎯 왜 V2부터 하이브리드가 필요한가?
 
@@ -1576,7 +1813,7 @@ ROI: 333%
 
 ---
 
-### 3.3 "왜 V1에는 Kafka를 도입하지 않았는가?"
+### 4.3 "왜 V1에는 Kafka를 도입하지 않았는가?"
 
 #### 💡 핵심 질문
 
@@ -1730,7 +1967,7 @@ V3: Redis + Kafka ($350/월, 전체)
 
 ---
 
-### 3.4 단계별 메시지 큐 전략
+### 4.4 단계별 메시지 큐 전략
 
 #### 📊 버전별 메시지 큐 전략 요약
 
@@ -1792,9 +2029,9 @@ Kafka Topics:
 
 ---
 
-## 4. 버전별 고도화 전략
+## 5. 버전별 고도화 전략
 
-### 4.1 V1 (MVP) - 최소 기능 구현
+### 5.1 V1 (MVP) - 최소 기능 구현
 
 #### 🎯 목표
 - 빠른 출시 (2주)
@@ -1824,7 +2061,7 @@ DB: PostgreSQL (단일 인스턴스)
 
 ---
 
-### 4.2 V2 (Seasonality 대응 + 채팅 안정성) ⭐ **핵심 버전**
+### 5.2 V2 (Seasonality 대응 + 채팅 안정성) ⭐ **핵심 버전**
 
 #### 🎯 목표
 - **Burst Traffic 완벽 대응**
@@ -1883,7 +2120,7 @@ DB: PostgreSQL (Read Replica 추가)
 
 ---
 
-### 4.3 V3 (확장) - 안정성 강화
+### 5.3 V3 (확장) - 안정성 강화
 
 #### 🎯 목표
 - 모든 비동기 작업 Kafka 통합
