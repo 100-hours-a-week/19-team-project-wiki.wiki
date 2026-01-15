@@ -10,7 +10,8 @@
 [채팅](https://alike-mollusk-f99.notion.site/FE-Chat-Technical-Specification-2e74457255fc805aa754cdc3957bdb6d?pvs=73)
 [레포트](https://alike-mollusk-f99.notion.site/FE-Report-Technical-Specification-2e74457255fc8041a38dfcb9f3cb3fe5?pvs=73)
 
-[4단계 초안](https://alike-mollusk-f99.notion.site/4-2e84457255fc80a18928f31e110d0b8c?pvs=74)
+## 4단계 프론트엔드 개발 표준 및 구조 설계(26.01.15)
+[4단계 수정본](https://alike-mollusk-f99.notion.site/4-2e84457255fc80a18928f31e110d0b8c?pvs=74)
 
 ## 목차
 > - [개발 일정](#개발-일정)
