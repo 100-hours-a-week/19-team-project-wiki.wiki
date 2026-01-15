@@ -222,7 +222,7 @@ WebSocket 세션 스토어와 Pub/Sub 기능을 위해 Redis가 필요합니다.
 
 MAU 10만 규모를 고려하여 Dev/Prod 환경을 분리한 아키텍처입니다:
 
-<img width="1000" height="700" alt="yhhFYMAAAAGSURBVAMALJtVasdrDa4AAAAASUVORK5CYII" src="https://github.com/user-attachments/assets/2646d819-4d12-42d9-8613-bed8a2629084" />
+<img width="900" height="1500" alt="container-deployment-architecture" src="https://github.com/user-attachments/assets/f24f8ccd-c421-49d7-8f57-2a005c8d25c1" />
 
 ### 1.2 서비스 간 통신 흐름도
 
@@ -231,58 +231,83 @@ sequenceDiagram
     participant User as 사용자
     participant CF as CloudFront
     participant WAF as AWS WAF
-    participant ALB as ALB
-    participant FE as Frontend SSR ASG
-    participant BE as Backend ASG
+    participant ALB_PUB as Public ALB<br/>(Multi-AZ)
+    participant ALB_INT as Internal ALB<br/>(Multi-AZ)
+    participant FE_AZ1 as Frontend SSR<br/>AZ-1
+    participant FE_AZ2 as Frontend SSR<br/>AZ-2
+    participant BE_AZ1 as Backend<br/>AZ-1
+    participant BE_AZ2 as Backend<br/>AZ-2
     participant RunPod as RunPod Serverless
-    participant Redis as ElastiCache Valkey
-    participant RDS as RDS PostgreSQL
-    participant KAFKA as Kafka
+    participant Redis as ElastiCache Valkey<br/>(Multi-AZ)
+    participant RDS_PRI as RDS Primary<br/>AZ-1
+    participant RDS_REP as RDS Replica<br/>AZ-2
+    participant KAFKA_AZ1 as Kafka<br/>AZ-1
+    participant KAFKA_AZ2 as Kafka<br/>AZ-2
 
     User->>CF: HTTPS 요청 (정적 파일)
     CF->>User: 캐시된 정적 파일
 
     User->>CF: HTTPS 요청 (SSR 페이지: /, /search, /list)
     CF->>WAF: SSR 요청
-    WAF->>ALB: 필터링된 요청
-    ALB->>FE: 라우팅 (포트 3000)
-    FE->>BE: API 호출 (/api/*)
-    BE->>RDS: DB 쿼리
-    RDS-->>BE: 쿼리 결과
-    BE-->>FE: API 응답
-    FE-->>ALB: 렌더링된 HTML
-    ALB->>WAF: 응답
+    WAF->>ALB_PUB: 필터링된 요청 (Public ALB, Multi-AZ)
+    ALB_PUB->>FE_AZ1: 라우팅 (포트 3000, AZ-1)
+    ALB_PUB->>FE_AZ2: 라우팅 (포트 3000, AZ-2)
+    FE_AZ1->>ALB_INT: API 호출 (/api/*) - Internal ALB
+    FE_AZ2->>ALB_INT: API 호출 (/api/*) - Internal ALB
+    ALB_INT->>BE_AZ1: 라우팅 (포트 8080, AZ-1) - 부하 분산
+    ALB_INT->>BE_AZ2: 라우팅 (포트 8080, AZ-2) - 부하 분산
+    BE_AZ1->>RDS_PRI: DB 쿼리 (Primary, AZ-1)
+    BE_AZ2->>RDS_PRI: DB 쿼리 (Primary, AZ-1)
+    RDS_PRI-->>BE_AZ1: 쿼리 결과
+    RDS_PRI-->>BE_AZ2: 쿼리 결과
+    BE_AZ1-->>ALB_INT: API 응답
+    BE_AZ2-->>ALB_INT: API 응답
+    ALB_INT-->>FE_AZ1: API 응답
+    ALB_INT-->>FE_AZ2: API 응답
+    FE_AZ1-->>ALB_PUB: 렌더링된 HTML
+    FE_AZ2-->>ALB_PUB: 렌더링된 HTML
+    ALB_PUB->>WAF: 응답
     WAF->>CF: 응답
     CF->>User: 최종 응답
 
-    User->>CF: HTTPS 요청 (/api/*, /api/ws/*)
+    User->>CF: HTTPS 요청 (/api/*)
     CF->>WAF: API 요청
-    WAF->>ALB: 필터링된 요청
-    ALB->>BE: 라우팅 (포트 8080)
+    WAF->>ALB_PUB: 필터링된 요청 (Public ALB, Multi-AZ)
+    ALB_PUB->>BE_AZ1: 라우팅 (포트 8080, AZ-1) - 부하 분산
+    ALB_PUB->>BE_AZ2: 라우팅 (포트 8080, AZ-2) - 부하 분산
     
-    Note over BE: WebSocket 연결<br/>/api/ws/chat, /api/ws/notification
-    BE->>Redis: 세션 저장/조회
-    Redis-->>BE: 세션 정보
+    BE_AZ1->>Redis: 세션 저장/조회 (Multi-AZ)
+    BE_AZ2->>Redis: 세션 저장/조회 (Multi-AZ)
+    Redis-->>BE_AZ1: 세션 정보
+    Redis-->>BE_AZ2: 세션 정보
 
-    BE->>RDS: DB 쿼리 (채팅 메시지)
-    RDS-->>BE: 쿼리 결과
+    BE_AZ1->>RDS_PRI: DB 쿼리 (채팅 메시지, Primary AZ-1)
+    BE_AZ2->>RDS_PRI: DB 쿼리 (채팅 메시지, Primary AZ-1)
+    RDS_PRI-->>BE_AZ1: 쿼리 결과
+    RDS_PRI-->>BE_AZ2: 쿼리 결과
 
-    BE->>KAFKA: 비동기 메시지 발행
-    KAFKA-->>BE: ACK
+    BE_AZ1->>KAFKA_AZ1: 비동기 메시지 발행 (AZ-1)
+    BE_AZ2->>KAFKA_AZ2: 비동기 메시지 발행 (AZ-2)
+    KAFKA_AZ1-->>BE_AZ1: ACK
+    KAFKA_AZ2-->>BE_AZ2: ACK
 
     User->>CF: HTTPS 요청 (/api/ai/*)
     CF->>WAF: AI API 요청
-    WAF->>ALB: 필터링된 요청
-    ALB->>BE: 라우팅 (/api/ai/* 경로)
-    Note over BE: Backend가 RunPod API로 프록시<br/>Parameter Store에서 API Key 읽기
-    BE->>RunPod: AI 분석 요청<br/>(NAT Gateway 경유)
-    RunPod->>RDS: DB 쿼리 (필요 시)
-    RDS-->>RunPod: 쿼리 결과
-    RunPod->>Redis: 세션 조회 (필요 시)
+    WAF->>ALB_PUB: 필터링된 요청 (Public ALB, Multi-AZ)
+    ALB_PUB->>BE_AZ1: 라우팅 (/api/ai/* 경로, AZ-1) - 부하 분산
+    ALB_PUB->>BE_AZ2: 라우팅 (/api/ai/* 경로, AZ-2) - 부하 분산
+    Note over BE_AZ1,BE_AZ2: Backend가 RunPod API로 프록시<br/>Parameter Store에서 API Key 읽기<br/>Multi-AZ에서 병렬 처리
+    BE_AZ1->>RunPod: AI 분석 요청<br/>(Regional NAT Gateway 경유, AZ-1)
+    BE_AZ2->>RunPod: AI 분석 요청<br/>(Regional NAT Gateway 경유, AZ-2)
+    RunPod->>RDS_PRI: DB 쿼리 (필요 시, Primary AZ-1)
+    RDS_PRI-->>RunPod: 쿼리 결과
+    RunPod->>Redis: 세션 조회 (필요 시, Multi-AZ)
     Redis-->>RunPod: 세션 정보
-    RunPod-->>BE: 분석 결과
-    BE->>ALB: 응답
-    ALB->>WAF: 응답
+    RunPod-->>BE_AZ1: 분석 결과
+    RunPod-->>BE_AZ2: 분석 결과
+    BE_AZ1->>ALB_PUB: 응답
+    BE_AZ2->>ALB_PUB: 응답
+    ALB_PUB->>WAF: 응답
     WAF->>CF: 응답
     CF->>User: 최종 응답
 ```
@@ -390,14 +415,6 @@ Docker 컨테이너를 도입하면서 인프라 아키텍처를 어떻게 구�
 
 AWS에서는 ALB(Application Load Balancer)와 Target Group을 사용하여 서비스 디스커버리를 구현할 수 있습니다. ALB는 여러 인스턴스의 Health Check를 수행하고, 정상 동작하는 인스턴스로만 트래픽을 라우팅합니다. 또한 인스턴스가 ASG에 의해 추가되거나 제거되면 자동으로 Target Group에 등록되거나 제거되어 동적으로 라우팅이 업데이트됩니다.
 
-**WebSocket 연결 처리:**
-
-WebSocket 연결의 경우, MAU 10만 규모에서는 Sticky Session을 사용하지 않고 Redis 세션 스토어를 사용하는 것이 best practice입니다. 
-
-Sticky Session을 사용하는 방식을 고려해봤습니다. Sticky Session은 특정 인스턴스에 고정되어 해당 인스턴스 장애 시 세션이 끊어지는 단점이 있습니다. 예를 들어, 사용자가 Backend 인스턴스 A에 WebSocket 연결을 했는데, 인스턴스 A가 장애가 발생하면 세션이 끊어지고 사용자는 다시 연결해야 합니다.
-
-반면 Redis 세션 스토어를 사용하면 어떤 인스턴스에서 WebSocket 연결이 유지되고 있는지 추적할 수 있고, 인스턴스 장애 시에도 다른 인스턴스에서 세션을 복구할 수 있습니다. 예를 들어, 사용자가 Backend 인스턴스 A에 WebSocket 연결을 했고 세션 정보를 Redis에 저장했습니다. 인스턴스 A가 장애가 발생하면 ALB가 다른 인스턴스로 라우팅하고, Backend는 Redis에서 세션 정보를 조회하여 연결을 복구할 수 있습니다.
-
 **AI Server 통신 처리 (Backend 직접 호출):**
 
 AI Server는 RunPod Serverless로 운영되며, AWS 내부에 별도의 AI Server 인스턴스를 두지 않고 Backend에서 직접 RunPod API를 호출합니다.
@@ -421,9 +438,8 @@ RunPod Serverless는 상태를 저장하지 않는 stateless 함수로 설계되
 
 **보안 원칙:**
 - 모든 애플리케이션 인스턴스는 Private Subnet에 배치
-- Public Subnet에는 ALB, NAT Instance, VPN Server만 배치
-- VPN을 통해서만 Private Subnet 인스턴스 접근 가능
-- Dev/Prod 각각 별도 VPN 서버 운영 (인증서 분리)
+- Public Subnet에는 ALB, NAT Gateway만 배치
+- SSM Session Manager를 통해서만 Private Subnet 인스턴스 접근 가능
 - IAM 역할 및 정책을 환경별로 분리하여 최소 권한 원칙 적용
 
 **고가용성 원칙:**
@@ -452,7 +468,7 @@ MAU 10만 규모의 서비스를 고려할 때, 단일 인스턴스에 모든 �
 - **서비스별 인스턴스 분리**: Backend는 ASG로 관리하여 독립적으로 스케일링, AI Server는 RunPod Serverless로 배포
 - **상태 저장 서비스 분리**: Kafka, Redis는 별도 인스턴스 또는 ElastiCache로 분리하여 데이터 일관성 보장
 - **데이터베이스**: RDS로 완전 분리하여 애플리케이션 인스턴스와 독립적으로 운영
-- **보안**: VPN을 통한 안전한 서버 접근, WAF를 통한 웹 공격 방어, IAM을 통한 접근 제어, ACM을 통한 SSL/TLS 관리
+- **보안**: SSM Session Manager를 통한 안전한 서버 접근, WAF를 통한 웹 공격 방어, IAM을 통한 접근 제어, ACM을 통한 SSL/TLS 관리
 
 ### 1.6 라우팅 규칙 구성 (CloudFront → WAF → ALB → Backend)
 
@@ -466,10 +482,10 @@ MAU 10만 규모의 서비스를 고려할 때, 단일 인스턴스에 모든 �
 
 | Path Pattern | Origin | Cache Policy | 용도 |
 |:------------|:-------|:-------------|:-----|
-| `/` | ALB (WAF 연동) | Caching Disabled | Next.js SSR 페이지 (메인페이지) |
-| `/search`, `/list` | ALB (WAF 연동) | Caching Disabled | Next.js SSR 페이지 (검색, 리스트) |
+| `/` | Public ALB (WAF 연동) | Caching Disabled | Next.js SSR 페이지 (메인페이지) |
+| `/search`, `/list` | Public ALB (WAF 연동) | Caching Disabled | Next.js SSR 페이지 (검색, 리스트) |
 | `/static/*`, `/_next/static/*` | S3 Bucket (Frontend 정적 파일) | Caching Optimized | React CSR 정적 파일, Next.js 정적 파일 |
-| `/api/*` | ALB (WAF 연동) | Caching Disabled | REST API, WebSocket, AI API |
+| `/api/*` | Public ALB (WAF 연동) | Caching Disabled | REST API, AI API |
 
 **AWS WAF 구성:**
 
@@ -481,7 +497,6 @@ WAF는 CloudFront와 ALB 앞단에 배치되어 DDoS 방어 및 Rate Limiting을
 |:-----|:---------------|:-----|:---------|
 | `/api/*` | 1000 req / 5 min (IP 기준) | 일반 API Rate Limit | CloudFront + ALB |
 | `/api/ai/*` | 50 req / 5 min (IP 기준) | GPU 비용 보호 (더 엄격한 제한) | CloudFront + ALB |
-| `/api/ws/*` | Connection Limit: 100 (IP 기준) | WebSocket 연결 수 제한 | ALB |
 | `/*` (전체) | 5000 req / 5 min (IP 기준) | DDoS 방어 | CloudFront |
 
 **WAF 규칙 세트:**
@@ -489,22 +504,15 @@ WAF는 CloudFront와 ALB 앞단에 배치되어 DDoS 방어 및 Rate Limiting을
 - Custom Rules: Rate Limiting (경로별)
 - Geo-blocking: 필요 시 특정 국가 IP 차단 가능
 
-**ALB Listener Rules:**
-
-ALB는 단순한 구조로 구성하여 Backend 코드에서 라우팅을 처리합니다:
+**Public ALB Listener Rules (외부 트래픽용):**
 
 **Listener 1: HTTPS (443 포트)**
 - **Rule 1 (우선순위 1)**: Path-based routing
-  - 조건: `Path = /api/ws/*`
-  - 동작: Forward to → Backend Target Group (포트 8080)
-  - 용도: WebSocket 연결
-
-- **Rule 2 (우선순위 2)**: Path-based routing
   - 조건: `Path = /api/*`
   - 동작: Forward to → Backend Target Group (포트 8080)
   - 용도: REST API (Backend 코드에서 `/api/ai/*`, `/api/auth/*`, `/api/user/*` 등으로 라우팅 처리)
 
-- **Rule 3 (우선순위 3)**: Path-based routing
+- **Rule 2 (우선순위 2)**: Path-based routing
   - 조건: `Path = /`, `/search`, `/list` 등 SSR 페이지
   - 동작: Forward to → Frontend SSR Target Group (포트 3000)
   - 용도: Next.js SSR 페이지 (메인페이지, 검색, 리스트)
@@ -519,11 +527,42 @@ ALB는 단순한 구조로 구성하여 Backend 코드에서 라우팅을 처리
   - 조건: (모든 요청)
   - 동작: Redirect to → HTTPS (443 포트)
 
-**WebSocket 라우팅:**
-- WebSocket 연결은 HTTP Upgrade 헤더를 통해 시작됩니다
-- ALB는 자동으로 WebSocket 연결을 감지하고, 연결이 설정되면 Sticky Session 없이도 연결을 유지합니다
-- WebSocket 경로: `/api/ws/*` (예: `/api/ws/chat`, `/api/ws/notification`)
-- Backend는 Redis 세션 스토어를 사용하여 여러 인스턴스 간 세션을 공유합니다
+**Internal ALB Listener Rules (내부 통신용):**
+
+**Listener 1: HTTP (80 포트) - VPC 내부 통신이므로 HTTP 사용**
+- **Rule 1 (우선순위 1)**: Path-based routing
+  - 조건: `Path = /api/*`
+  - 동작: Forward to → Backend Target Group (포트 8080)
+  - 용도: Frontend SSR → Backend API 호출
+
+- **Default Rule (우선순위 2)**: 
+  - 조건: (기본)
+  - 동작: Forward to → Backend Target Group (포트 8080)
+  - 용도: 기타 내부 API 요청
+
+**Internal ALB의 Burst Traffic 대응 역할:**
+
+공채 시즌 트래픽 급증 시 Internal ALB가 중요한 역할을 수행합니다:
+
+1. **내부 통신 부하 분산**:
+   - Frontend SSR 인스턴스가 Backend API를 대량 호출할 때, Internal ALB가 여러 Backend 인스턴스로 부하 분산
+   - Backend ASG가 확장되어 인스턴스가 추가되면 Internal ALB가 자동으로 새 인스턴스를 감지하여 트래픽 분산
+
+2. **트래픽 격리**:
+   - 외부 트래픽(Public ALB)과 내부 통신 트래픽(Internal ALB)을 분리하여 독립적으로 처리
+   - 외부 트래픽 급증이 내부 통신에 영향을 주지 않도록 격리
+
+3. **보안 강화**:
+   - Backend API가 VPC 내부에서만 접근 가능하도록 Internal ALB 사용
+   - Public ALB를 통한 직접 Backend 접근 차단 (필요 시)
+
+4. **네트워크 비용 절감**:
+   - VPC 내부 통신은 데이터 전송 비용이 없음
+   - Public ALB를 통한 크로스 AZ 통신 대비 비용 절감
+
+5. **확장성**:
+   - Backend ASG가 Min: 2 → Max: 10으로 확장될 때, Internal ALB가 자동으로 모든 인스턴스로 트래픽 분산
+   - Health Check를 통해 장애 인스턴스를 자동으로 제외
 
 **AI Gateway 패턴 (RunPod Serverless 통신):**
 
@@ -556,7 +595,7 @@ Re-Fit 서비스는 **AI Gateway 패턴**을 채택하여 AI 요청을 처리합
 AI 요청이 오래 걸릴 경우 동기 응답은 비추천합니다. 권장 흐름:
 1. `POST /api/ai/request` → `job_id` 반환
 2. Backend → Kafka → RunPod (비동기 처리)
-3. 결과 도착 → Redis 저장 → WebSocket push (`/api/ws/chat`)
+3. 결과 도착 → Redis 저장
 
 **Redis 캐싱 전략:**
 - 동일 프롬프트, 동일 이력서 분석, 동일 공고 분석 결과를 Redis에 캐싱하여 GPU 비용을 급감시킬 수 있습니다
@@ -624,7 +663,6 @@ WAF는 CloudFront와 ALB 앞단에 배치되어 DDoS 방어 및 Rate Limiting을
 |:-----|:---------------|:-----|:---------|
 | `/api/*` | 1000 req / 5 min (IP 기준) | 일반 API Rate Limit | CloudFront + ALB |
 | `/api/ai/*` | 50 req / 5 min (IP 기준) | GPU 비용 보호 (더 엄격한 제한) | CloudFront + ALB |
-| `/api/ws/*` | Connection Limit: 100 (IP 기준) | WebSocket 연결 수 제한 | ALB |
 | `/*` (전체) | 5000 req / 5 min (IP 기준) | DDoS 방어 | CloudFront |
 
 **WAF 규칙 세트:**
@@ -641,21 +679,19 @@ WAF는 CloudFront와 ALB 앞단에 배치되어 DDoS 방어 및 Rate Limiting을
 | Security Group | 인바운드 규칙 | 아웃바운드 규칙 |
 |:--------------|:------------|:--------------|
 | **ALB SG** | • 0.0.0.0/0:443 (HTTPS)<br>• 0.0.0.0/0:80 (HTTP → HTTPS 리다이렉트) | • Frontend SSR ASG SG:3000<br>• Backend ASG SG:8080 |
-| **Frontend SSR ASG SG** | • ALB SG:3000 | • Backend ASG SG:8080<br>• 인터넷:443 (NPM 패키지 다운로드)<br>• ECR:443 (이미지 Pull)<br>• S3:443 (정적 파일 읽기) |
-| **Backend ASG SG** | • ALB SG:8080<br>• Frontend SSR ASG SG:8080 | • ElastiCache SG:6379<br>• Kafka SG:9092<br>• RDS SG:5432<br>• 인터넷:443 (RunPod API 호출)<br>• ECR:443 (이미지 Pull)<br>• S3:443 (로그 업로드) |
-| **Kafka ASG SG** | • Backend ASG SG:9092 | • 인터넷:443 (Zookeeper 통신)<br>• S3:443 (로그 업로드) |
+| **Frontend SSR ASG SG** | • ALB SG:3000 | • Backend ASG SG:8080<br>• 인터넷:443 (NPM 패키지 다운로드)<br>• ECR:443 (이미지 Pull, NAT Gateway 경유)<br>• VPC Gateway Endpoint (S3 접근, 무료) |
+| **Backend ASG SG** | • ALB SG:8080<br>• Frontend SSR ASG SG:8080 | • ElastiCache SG:6379<br>• Kafka SG:9092<br>• RDS SG:5432<br>• 인터넷:443 (RunPod API 호출)<br>• ECR:443 (이미지 Pull, NAT Gateway 경유)<br>• VPC Gateway Endpoint (S3 접근, 무료) |
+| **Kafka ASG SG** | • Backend ASG SG:9092<br>• Kafka ASG SG:9092 (브로커 간 통신) | • VPC Gateway Endpoint (S3 접근, 무료)<br>• 인터넷:443 (ECR Pull, 패키지 다운로드, NAT Gateway 경유) |
 | **ElastiCache SG** | • Backend ASG SG:6379 | • (없음) |
 | **RDS SG** | • Backend ASG SG:5432 | • (없음) |
-| **Production VPN SG** | • VPN 클라이언트 IP:1194 (UDP)<br>• VPN 클라이언트 IP:22 (SSH) | • Frontend SSR ASG SG:22<br>• Backend ASG SG:22<br>• Kafka ASG SG:22 |
 
 **Security Group 규칙 (Development):**
 
 | Security Group | 인바운드 규칙 | 아웃바운드 규칙 |
 |:--------------|:------------|:--------------|
-| **Dev Backend SG** | • (없음, VPN 통해서만 접근) | • Dev RDS SG:5432<br>• Dev Kafka SG:9092<br>• 인터넷:443 (RunPod API 호출)<br>• ECR:443 (이미지 Pull) |
+| **Dev Backend SG** | • (없음, SSM Session Manager로만 접근) | • Dev RDS SG:5432<br>• Dev Kafka SG:9092<br>• 인터넷:443 (RunPod API 호출)<br>• ECR:443 (이미지 Pull) |
 | **Dev Kafka SG** | • Dev Backend SG:9092 | • 인터넷:443 (Zookeeper 통신) |
 | **Dev RDS SG** | • Dev Backend SG:5432 | • (없음) |
-| **Development VPN SG** | • VPN 클라이언트 IP:1194 (UDP)<br>• VPN 클라이언트 IP:22 (SSH) | • Dev Backend SG:22 |
 
 ### 1.8 네트워크 구성 상세
 
@@ -668,65 +704,164 @@ WAF는 CloudFront와 ALB 앞단에 배치되어 DDoS 방어 및 Rate Limiting을
 
 | Subnet | CIDR | AZ | 용도 | 라우팅 |
 |:-------|:-----|:---|:-----|:------|
-| **Public Subnet 1** | 10.0.1.0/24 | ap-northeast-2a | Bastion Host | Internet Gateway |
-| **Public Subnet 2** | 10.0.2.0/24 | ap-northeast-2c | NAT Gateway | Internet Gateway |
+| **Public Subnet 1** | 10.0.1.0/24 | ap-northeast-2a | Public ALB ENI, Regional NAT Gateway | Internet Gateway |
+| **Public Subnet 2** | 10.0.2.0/24 | ap-northeast-2c | Public ALB ENI, Regional NAT Gateway | Internet Gateway |
 | **Private Subnet Frontend SSR 1** | 10.0.20.0/24 | ap-northeast-2a | Frontend SSR ASG | NAT Gateway |
 | **Private Subnet Frontend SSR 2** | 10.0.21.0/24 | ap-northeast-2c | Frontend SSR ASG | NAT Gateway |
 | **Private Subnet Backend 1** | 10.0.10.0/24 | ap-northeast-2a | Backend ASG | NAT Gateway |
 | **Private Subnet Backend 2** | 10.0.11.0/24 | ap-northeast-2c | Backend ASG | NAT Gateway |
-| **Private Subnet Data 1** | 10.0.30.0/24 | ap-northeast-2a | RDS Primary, ElastiCache Primary, Kafka | NAT Gateway |
-| **Private Subnet Data 2** | 10.0.31.0/24 | ap-northeast-2c | RDS Read Replica, ElastiCache Replica (Multi-AZ) | NAT Gateway |
+| **Private Subnet Data 1** | 10.0.30.0/24 | ap-northeast-2a | RDS Primary, ElastiCache Primary, Kafka Broker 1 | NAT Gateway |
+| **Private Subnet Data 2** | 10.0.31.0/24 | ap-northeast-2c | RDS Read Replica, ElastiCache Replica, Kafka Broker 2 | NAT Gateway |
 
-**NAT Gateway (Multi-AZ):**
-- Public Subnet 2 (ap-northeast-2c)에 배치
-- Private Subnet의 아웃바운드 인터넷 접근 (ECR Pull, S3 업로드 등)
-- 고가용성을 위해 향후 AZ-1에도 추가 NAT Gateway 배치 고려 가능 (비용 증가)
+**Regional NAT Gateway:**
+- **타입**: Regional NAT Gateway (2025년 11월 도입)
+- **배치**: Public Subnet 1 (AZ-1), Public Subnet 2 (AZ-2) - 각 AZ에 자동 배포
+- **특징**:
+  - 단일 NAT Gateway 리소스로 여러 AZ에 자동 배포
+  - 사용량에 따라 자동 확장/축소
+  - 고가용성 자동 보장 (단일 AZ 장애 시에도 서비스 지속)
+  - 비용 효율적 (사용량 기반 과금)
+- **용도**: Private Subnet의 아웃바운드 인터넷 접근 (ECR Pull, RunPod API 호출, NPM 패키지 다운로드 등)
+- **라우팅**: 모든 Private Subnet의 라우팅 테이블에서 0.0.0.0/0 → Regional NAT Gateway로 설정
+- **S3 접근 제외**: S3는 VPC Gateway Endpoint를 통해 직접 접근하여 NAT Gateway 비용 절감
 
-**ALB (Multi-AZ):**
-- ALB는 기본적으로 Multi-AZ로 구성되며, 모든 가용 영역에 자동으로 배포됩니다
-- 각 AZ에 ALB 노드가 배치되어 단일 AZ 장애 시에도 서비스가 계속됩니다
+**VPC Gateway Endpoint (S3):**
+- **타입**: Gateway Endpoint (무료)
+- **서비스**: `com.amazonaws.ap-northeast-2.s3`
+- **배치**: VPC 레벨 (라우팅 테이블에 자동 추가)
+- **특징**:
+  - 추가 비용 없음 (무료)
+  - NAT Gateway를 거치지 않고 S3에 직접 접근
+  - VPC 내부 통신으로 데이터 전송 비용 없음
+  - 보안 강화 (인터넷 경유 없음)
+- **용도**: Private Subnet에서 S3 접근
+  - Frontend SSR: 정적 파일 읽기
+  - Backend: 로그 업로드
+  - Kafka: 로그 업로드
+  - CodeDeploy Agent: 배포 스크립트 다운로드 (appspec.yml, 배포 스크립트)
+- **라우팅**: 모든 Private Subnet의 라우팅 테이블에 자동으로 추가되어 S3 접근 시 자동으로 Gateway Endpoint로 라우팅
+- **비용**: $0 (무료)
+
+**ALB 구성 (Public ALB + Internal ALB):*
+
+**Public ALB (외부 트래픽용):**
+- **Scheme**: Internet-facing
+- **배치**: Public Subnet 1 (AZ-1), Public Subnet 2 (AZ-2) - 각 AZ에 ENI 생성
+- **용도**: CloudFront → WAF → Public ALB로 들어오는 외부 사용자 요청 처리
+- **라우팅**:
+  - `/`, `/search`, `/list` → Frontend SSR Target Group (포트 3000)
+  - `/api/*` → Backend Target Group (포트 8080)
+- **Multi-AZ**: Public Subnet 1과 2에 각각 ENI를 생성하여 고가용성 보장
+
+**Internal ALB (내부 통신용):**
+- **Scheme**: Internal
+- **배치**: Private Subnet Backend 1 (AZ-1), Private Subnet Backend 2 (AZ-2) - 각 AZ에 ENI 생성
+- **용도**: Frontend SSR → Backend API 호출 등 VPC 내부 서비스 간 통신
+- **라우팅**:
+  - `/api/*` → Backend Target Group (포트 8080)
+- **Burst Traffic 대응의 중요성**:
+  - 공채 시즌 트래픽 급증 시 Frontend SSR 인스턴스가 Backend API를 대량 호출
+  - Internal ALB가 내부 통신 부하를 분산하여 Backend ASG의 여러 인스턴스로 라우팅
+  - Public ALB와 분리하여 외부 트래픽과 내부 통신 트래픽을 독립적으로 처리
+  - VPC 내부 통신만 처리하므로 보안 강화 및 네트워크 비용 절감
+  - Backend 인스턴스가 ASG로 확장될 때 Internal ALB가 자동으로 새 인스턴스를 감지하여 트래픽 분산
+- **Multi-AZ**: 기본적으로 모든 가용 영역에 자동 배포
 
 **ASG Multi-AZ 구성:**
-- Frontend SSR ASG: Min 2, Max 6 (AZ-1, AZ-2에 분산 배치)
-- Backend ASG: Min 2, Max 10 (AZ-1, AZ-2에 분산 배치)
-- Kafka ASG: Min 2, Max 3 (AZ-1, AZ-2에 분산 배치, 공채 시즌 Scheduled Scaling으로 Min 3)
-- ASG Launch Template에서 Multi-AZ 배치 그룹 설정으로 인스턴스가 여러 AZ에 분산 배치됩니다
+- **Frontend SSR ASG**: Min 2, Max 6 (AZ-1, AZ-2에 분산 배치)
+  - Private Subnet Frontend SSR 1 (AZ-1, 10.0.20.0/24): 최소 1개 인스턴스
+  - Private Subnet Frontend SSR 2 (AZ-2, 10.0.21.0/24): 최소 1개 인스턴스
+  - ASG Launch Template에서 Multi-AZ 배치 그룹 설정으로 인스턴스가 여러 AZ에 분산 배치
+- **Backend ASG**: Min 2, Max 10 (AZ-1, AZ-2에 분산 배치)
+  - Private Subnet Backend 1 (AZ-1, 10.0.10.0/24): 최소 1개 인스턴스
+  - Private Subnet Backend 2 (AZ-2, 10.0.11.0/24): 최소 1개 인스턴스
+  - ASG Launch Template에서 Multi-AZ 배치 그룹 설정으로 인스턴스가 여러 AZ에 분산 배치
+- **Kafka ASG**: Min 2, Max 3 (AZ-1, AZ-2에 분산 배치, 공채 시즌 Scheduled Scaling으로 Min 3)
+  - Kafka Broker 1: Private Subnet Data 1 (AZ-1, 10.0.30.0/24)
+  - Kafka Broker 2: Private Subnet Data 2 (AZ-2, 10.0.31.0/24)
+  - Rack Awareness 설정: `broker.rack=ap-northeast-2a` (AZ-1), `broker.rack=ap-northeast-2c` (AZ-2)
+  - Replication Factor: 상시 RF=2, 공채 시즌 RF=3
+  - ASG Launch Template에서 Multi-AZ 배치 그룹 설정으로 인스턴스가 여러 AZ에 분산 배치
 
-**VPN 구성 (Bastion Host):**
-- OpenVPN 서버 설치
-- 클라이언트 인증서 기반 접근
-- VPN 클라이언트 → Bastion Host → Private Subnet 인스턴스 SSH 접근
+**서버 접근 방법 (SSM Session Manager):**
+- SSM Session Manager를 통한 Private Subnet 인스턴스 접근
+- SSH 포트 노출 불필요, IAM 기반 접근 제어
+- AWS CLI 또는 Console을 통한 세션 시작
 
 ### 1.9 메시지 브로커 선택 (Kafka)
 
 Re-Fit(리핏) 서비스는 커피챗 기능을 제공하며, 비동기 메시지 처리가 필요했습니다. 채팅 메시지 저장, 알림 전송, AI 분석 요청 큐잉 등에 메시지 브로커가 필요했습니다.
 
-**메시지 브로커 비교:**
+**Kafka 구성 (EC2 내 Kafka ASG):**
 
-| 항목 | Amazon MSK (Kafka) | EC2 내 Kafka |
-|:-----|:------------------|:------------|
-| **비용** | kafka.m5.large 기준 월 약 $70/월 (최소 3개 브로커) | EC2 인스턴스 비용 (t3.medium 약 $30/월) |
-| **운영 부담** | 낮음 (완전 관리형) | 중간 (설치, 업데이트, 백업 직접 관리) |
-| **고가용성** | 자동 장애 조치, 다중 AZ | 수동 구성 필요 |
-| **확장성** | 제한적 (인스턴스 타입 변경 필요) | 유연함 (컨테이너로 스케일링 가능) |
-| **ASG 통합** | 독립적 운영 | ASG와 함께 스케일링 가능 |
-| **처리량** | 높음 (대규모 트래픽 처리에 최적화) | 높음 (Kafka는 고성능 메시지 브로커) |
+**현재 구성:**
+- 인스턴스: t4g.medium × 2개 (상시), × 3개 (공채 시즌)
+- EBS 스토리지: 50GB × 인스턴스 수
+- **총 비용: $59.06/월 (상시), $88.59/월 (공채 시즌)**
+- ASG Min: 2, Max: 3 (공채 시즌 Scheduled Scaling으로 Min: 3)
+- Multi-AZ 구성: AZ-1, AZ-2에 분산 배치
+
+**Kafka ASG 구성:**
+- **최소 2개**: 프로덕션 환경에서 고가용성 확보를 위한 최소 구성
+  - Kafka 클러스터의 일반적인 권장사항: 최소 3개 브로커 (리더 선출, 복제본 관리 안정성)
+  - 서비스 상황 고려: 상시 트래픽이 낮아(DAU 5,000 ~ 8,000명) 비용 효율을 위해 Min: 2개로 설정
+  - 복제 계수(Replication Factor): 2로 설정하여 단일 브로커 장애 시에도 데이터 손실 방지
+  - Multi-AZ 구성: 2개 브로커를 서로 다른 AZ에 배치하여 단일 AZ 장애 시에도 서비스 지속
+- **최대 3개**: 공채 시즌 트래픽 급증 시 고가용성 확보 및 처리 용량 확대
+  - 공채 시즌 Scheduled Scaling으로 Min: 3개로 확장
+  - 복제 계수: 3으로 증가하여 더 높은 내구성 확보
+  - 처리 용량: 최대 3개로 약 150,000 ~ 300,000 DAU 처리 가능
+
+**Kafka Multi-AZ 구성:**
+- **KRaft 모드**: Zookeeper 없이 운영 (Kafka 3.0+)
+  - Controller 역할을 브로커가 수행
+  - Zookeeper 의존성 제거로 운영 단순화
+- **Rack Awareness**: 각 브로커에 `broker.rack` 설정으로 AZ 정보 명시
+  - AZ-1: `broker.rack=ap-northeast-2a`
+  - AZ-2: `broker.rack=ap-northeast-2c`
+- **Replication Factor**: 
+  - 상시: RF=2 (2개 브로커)
+  - 공채 시즌: RF=3 (3개 브로커)
+- **Partition 배치**: Rack Awareness를 통해 파티션 복제본이 서로 다른 AZ에 배치되도록 보장
+
+**Burst Traffic 대응:**
+- **Scheduled Scaling**: 공채 시즌 전 예열 단계로 트래픽 급증 대비
+  - 마감 3일 전: Min: 2 → 3 (예열 단계)
+  - 마감 1일 전: Min: 3 유지 (최종 준비)
+- **자동 스케일링**: 메시지 lag 증가 시 자동으로 Max: 3까지 확장
+- **확장 시간**: 약 2~3분 (인스턴스 시작 + 컨테이너 배포)
+- **처리 용량**: 
+  - 상시: 2개 브로커로 약 100,000 ~ 200,000 DAU 처리
+  - 공채 시즌: 3개 브로커로 약 150,000 ~ 300,000 DAU 처리
 
 **EC2 내 Kafka 선택 근거:**
 
-비교 결과, EC2 내 Kafka를 선택했습니다.
+**비용 측면:**
+- EC2 내 Kafka: $59.06/월 (상시, t4g.medium × 2)
+- 현재 트래픽 규모(DAU 5,000 ~ 8,000명)에서는 EC2 내 Kafka로 충분하며, 비용 효율적입니다.
 
-비용 측면에서 Amazon MSK는 월 약 $70(최소 3개 브로커)로 EC2 내 Kafka(t3.medium 약 $30/월)보다 약 2배 이상 비쌌습니다. 현재 트래픽 규모에서는 EC2 내 Kafka로 충분하다고 판단했습니다.
+**운영 부담 측면:**
+- Kafka는 Docker 컨테이너로 배포하면 관리가 용이합니다.
+- ASG 도입 시 Kafka도 컨테이너로 배포하여 애플리케이션과 함께 스케일링할 수 있어 유연성이 높습니다.
 
-운영 부담 측면에서도 Amazon MSK가 낮지만, Kafka는 대규모 트래픽 처리에 최적화된 오픈소스 프로젝트이고 Docker 컨테이너로 배포하면 관리가 용이합니다. 또한 향후 ASG 도입 시 Kafka도 컨테이너로 배포하여 함께 스케일링할 수 있어 유연성이 높습니다.
+**고가용성 측면:**
+- ASG Min: 2, Multi-AZ 구성으로 고가용성을 확보할 수 있습니다.
+- 공채 시즌에는 Scheduled Scaling으로 Min: 3으로 확장하여 더 높은 가용성을 보장합니다.
+- Rack Awareness를 통해 파티션 복제본이 서로 다른 AZ에 배치되어 단일 AZ 장애 시에도 서비스 지속 가능합니다.
 
-고가용성 측면에서는 Amazon MSK가 자동 장애 조치를 제공하지만, 현재 단계에서는 단일 인스턴스로 시작하고 점진적으로 고가용성을 구축하는 방식을 선택했습니다. 향후 트래픽이 증가하면 Kafka 클러스터링을 구성하거나 Amazon MSK로 마이그레이션을 검토할 계획입니다.
+**확장성 측면:**
+- ASG를 통해 인스턴스 수를 유연하게 조정할 수 있습니다.
+- 공채 시즌 트래픽 급증 시 ASG가 자동으로 스케일 아웃하여 빠르게 대응할 수 있습니다.
+- 확장 시간이 약 2~3분으로 빠른 대응이 가능합니다.
 
-처리량 측면에서 Kafka는 RabbitMQ보다 높은 처리량을 제공하며, 공채 시즌 트래픽 급증 시 대량의 메시지를 처리하는 데 적합합니다.
+**트래픽 처리 능력:**
+- **상시**: 2개 브로커로 약 100,000 ~ 200,000 DAU 처리 가능
+- **공채 시즌**: 3개 브로커로 약 150,000 ~ 300,000 DAU 처리 가능
+- **인스턴스당 처리 용량**: t4g.medium 기준 약 10,000 ~ 50,000 메시지/초
 
 ### 1.10 Redis 선택 (Session Store, Pub/Sub)
 
-Re-Fit(리핏) 서비스는 WebSocket 연결 관리와 세션 스토어, 그리고 향후 Redis Pub/Sub을 사용할 예정입니다. Redis를 선택하기 위해 ElastiCache와 EC2 내 Redis를 비교해봤습니다.
+Re-Fit(리핏) 서비스는 세션 스토어와 향후 Redis Pub/Sub을 사용할 예정입니다. Redis를 선택하기 위해 ElastiCache와 EC2 내 Redis를 비교해봤습니다.
 
 **Redis 비교:**
 
@@ -750,14 +885,13 @@ Re-Fit(리핏) 서비스는 WebSocket 연결 관리와 세션 스토어, 그리�
 
 ### 1.11 라우팅/로드밸런싱 선택
 
-ASG 도입 시 여러 인스턴스에 트래픽을 분산하기 위해 로드밸런서가 필요했습니다. 또한 WebSocket 연결을 지원해야 했고, HTTPS 종료와 SSL 인증서 관리도 고려해야 했습니다.
+ASG 도입 시 여러 인스턴스에 트래픽을 분산하기 위해 로드밸런서가 필요했습니다. HTTPS 종료와 SSL 인증서 관리도 고려해야 했습니다.
 
 **로드밸런싱 옵션 비교:**
 
 | 항목 | ALB | Nginx | Caddy |
 |:-----|:----|:------|:------|
 | **비용** | 약 $16/월 + 데이터 전송 비용 | 무료 (EC2 인스턴스 비용) | 무료 (EC2 인스턴스 비용) |
-| **WebSocket 지원** | 네이티브 지원 | 지원 (수동 구성) | 지원 (수동 구성) |
 | **HTTPS 종료** | ACM 통합, 자동 인증서 갱신 | Let's Encrypt 또는 수동 | 자동 인증서 갱신 (Let's Encrypt) |
 | **ASG 통합** | Target Group 자동 업데이트 | 수동 구성 필요 | 수동 구성 필요 |
 | **서비스 디스커버리** | 네이티브 지원 | 수동 구성 필요 | 수동 구성 필요 |
@@ -768,17 +902,15 @@ ASG 도입 시 여러 인스턴스에 트래픽을 분산하기 위해 로드밸
 
 ASG 도입 시 여러 인스턴스에 트래픽을 분산해야 하며, ALB는 Target Group을 통해 ASG와 자동으로 통합됩니다. 인스턴스가 ASG에 의해 추가되거나 제거되면 자동으로 Target Group에 등록되거나 제거되어 서비스 디스커버리가 자동으로 이루어집니다.
 
-WebSocket 연결의 경우, ALB는 네이티브로 WebSocket을 지원합니다. MAU 10만 규모에서는 Sticky Session 대신 Redis 세션 스토어를 사용하여 세션 정보를 공유하므로, 어떤 인스턴스로 라우팅되더라도 일관된 세션을 유지할 수 있습니다. Nginx나 Caddy를 사용하면 수동으로 WebSocket 프록시 설정을 구성해야 하는 부담이 있습니다.
-
 HTTPS 종료의 경우, ALB는 ACM(AWS Certificate Manager)과 통합되어 SSL 인증서를 자동으로 관리하고 갱신합니다. Nginx나 Caddy는 Let's Encrypt를 사용할 수 있지만, 인증서 갱신을 수동으로 관리해야 하는 부담이 있습니다.
 
 비용 측면에서 ALB는 월 약 $16 + 데이터 전송 비용이 발생하지만, ASG와의 자동 통합과 서비스 디스커버리 기능을 고려하면 운영 부담이 크게 줄어들어 비용 대비 효과가 높다고 판단했습니다.
 
 **하이브리드 구성 고려:**
 
-ALB를 선택했지만, 정적 파일 서빙을 위해 CloudFront를 함께 사용하는 하이브리드 구성을 검토했습니다. Frontend 정적 파일은 CloudFront를 통해 CDN으로 서빙하고, API 요청과 WebSocket 연결은 ALB를 통해 Backend로 라우팅하는 방식입니다.
+ALB를 선택했지만, 정적 파일 서빙을 위해 CloudFront를 함께 사용하는 하이브리드 구성을 검토했습니다. Frontend 정적 파일은 CloudFront를 통해 CDN으로 서빙하고, API 요청은 ALB를 통해 Backend로 라우팅하는 방식입니다.
 
-이렇게 구성하면 정적 파일은 전 세계 엣지 로케이션에서 서빙되어 지연 시간이 단축되고, API 요청과 WebSocket 연결은 ALB를 통해 여러 인스턴스로 분산되어 확장성이 향상됩니다.
+이렇게 구성하면 정적 파일은 전 세계 엣지 로케이션에서 서빙되어 지연 시간이 단축되고, API 요청은 ALB를 통해 여러 인스턴스로 분산되어 확장성이 향상됩니다.
 
 ### 1.12 SSM Parameter Store 구성
 
@@ -816,75 +948,57 @@ ALB를 선택했지만, 정적 파일 서빙을 위해 CloudFront를 함께 사�
 - `aws ssm get-parameter` CLI 또는 AWS SDK 사용
 - 환경 변수 변경 시 코드 수정 및 재배포 없이 Parameter Store에서만 업데이트
 
-### 1.13 서버 접근 방법 선택
+### 1.13 서버 접근 방법 (SSM Session Manager)
 
-Private Subnet의 애플리케이션 서버에 안전하게 접근하기 위한 방법을 선택해야 했습니다. Bastion Host와 SSM Session Manager 두 가지 방법을 비교해봤습니다.
+Private Subnet의 애플리케이션 서버에 안전하게 접근하기 위해 **SSM Session Manager**를 사용합니다.
 
-**서버 접근 방법 비교:**
+**SSM Session Manager 구성:**
 
-| 항목 | Bastion Host | SSM Session Manager |
-|:-----|:------------|:-------------------|
-| **구성 방식** | Public Subnet에 EC2 인스턴스 배치, OpenVPN 설치 | VPC 엔드포인트 3개 생성, IAM 역할 부여 |
-| **접근 방법** | VPN → Bastion Host → SSH | AWS CLI/Console → SSM Session Manager |
-| **SSH 포트 노출** | 필요 (Bastion Host에만) | 불필요 |
-| **보안** | VPN + SSH 키 관리 | IAM 기반 접근 제어, 세션 로깅 |
-| **운영 부담** | 중간 (인스턴스 관리, 보안 패치) | 낮음 (완전 관리형) |
+| 항목 | 내용 |
+|:-----|:-----|
+| **구성 방식** | IAM 역할 부여, Regional NAT Gateway를 통해 SSM 서비스 접근 |
+| **접근 방법** | AWS CLI 또는 Console → SSM Session Manager |
+| **SSH 포트 노출** | 불필요 (포트 노출 없이 접근) |
+| **보안** | IAM 기반 접근 제어, 세션 로깅 (CloudWatch Logs) |
+| **운영 부담** | 낮음 (완전 관리형, Agent 자동 설치) |
 
-**비용 비교:**
+**SSM Session Manager 비용:**
 
-**Bastion Host 방식:**
-- EC2 인스턴스 (t3.micro): $7.50/월
-- EBS 스토리지 (8GB, 기본 OS + pem key): $0.80/월
-- Elastic IP: $3.60/월 (인스턴스 중지 시)
-- **총 비용**: 약 $11.90/월
-
-**SSM Session Manager 방식:**
 - SSM 서비스: 무료
-- VPC 엔드포인트 3개 (ssm, ssmmessages, ec2messages): 각 $7.20/월 × 3 = $21.60/월
-- 데이터 처리 비용: $0.01/GB (월 약 10GB 사용 시 $0.10)
-- CloudWatch Logs (세션 로깅): $0.50/GB (월 약 1GB 사용 시 $0.50)
-- **총 비용**: 약 $22.20/월
+- Regional NAT Gateway가 이미 구성되어 있어 VPC 엔드포인트 불필요
+- NAT Gateway를 통해 인터넷으로 나가 SSM 서비스에 접근
+- CloudWatch Logs (세션 로깅): $0.50/GB (월 약 1GB 사용 시 $0.50, 선택 사항)
+- **총 비용**: $0 (CloudWatch Logs 제외 시)
 
 **SSM Agent 리소스 사용:**
-- SSM Agent는 각 EC2 인스턴스에 설치되어야 합니다
+
+- SSM Agent는 각 EC2 인스턴스에 자동 설치됨 (Amazon Linux 2 기본 포함)
 - 메모리 사용량: 약 40 ~ 60MB (인스턴스당)
 - 디스크 공간: 약 100MB (인스턴스당)
-- Backend ASG 최소 2개 = 총 2개 인스턴스에 설치 필요
-- 총 메모리 사용량: 약 80 ~ 120MB
-- 총 디스크 사용량: 약 200MB
+- Backend ASG 최소 2개, Frontend SSR ASG 최소 2개, Kafka ASG 최소 2개 = 총 6개 인스턴스
+- 총 메모리 사용량: 약 240 ~ 360MB
+- 총 디스크 사용량: 약 600MB
 
-**Bastion Host 선택 근거:**
-
-비용과 리소스 사용을 비교한 결과, **Bastion Host를 선택**했습니다.
-
-**비용 측면:**
-- Bastion Host: $11.90/월
-- SSM Session Manager: $22.20/월
-- Bastion Host가 약 $10.30/월 저렴합니다
-
-**리소스 사용 측면:**
-- Bastion Host: 단일 인스턴스(t3.micro)만 필요, EBS 8GB
-- SSM Session Manager: 각 애플리케이션 인스턴스에 SSM Agent 설치 필요
-  - Backend ASG 최소 2개 = 총 2개 인스턴스
-  - 각 인스턴스당 메모리 40 ~ 60MB, 디스크 100MB 사용
-  - 총 메모리: 80 ~ 120MB, 총 디스크: 200MB
-- 현재 ASG 최소 구성(2개 인스턴스)에서는 SSM Agent가 더 적은 리소스를 사용하지만, Bastion Host가 여전히 비용과 운영 측면에서 유리합니다
+**SSM Session Manager 선택 근거:**
 
 **보안 측면:**
-- Bastion Host는 SSH 포트를 노출하지만, VPN을 통한 접근과 Security Group으로 제한하여 보안을 강화할 수 있습니다
-- SSM은 SSH 포트를 노출하지 않지만, VPC 엔드포인트를 통해 AWS 서비스와 통신하므로 추가 구성이 필요합니다
+- SSH 포트 노출 불필요로 공격 표면 감소
+- IAM 기반 접근 제어로 세밀한 권한 관리 가능
+- 모든 세션 로깅으로 감사 추적 가능
 
 **운영 측면:**
-- Bastion Host는 단일 인스턴스만 관리하면 되므로 운영 부담이 낮습니다
-- SSM은 각 인스턴스에 Agent가 설치되어야 하고, VPC 엔드포인트 구성이 필요합니다
-- SSH 키 관리는 AWS Systems Manager Parameter Store에 저장하여 중앙 관리할 수 있습니다
+- 완전 관리형 서비스로 인스턴스 관리 불필요
+- ASG로 인스턴스가 자동 스케일링될 때 IAM 역할만 부여하면 자동 접근 가능
+- SSH 키 관리 불필요
 
 **확장성 측면:**
-- ASG로 인스턴스가 자동 스케일링될 때, Bastion Host는 Parameter Store에 저장된 SSH 키를 사용하므로 자동으로 접근 가능합니다
-- SSM도 IAM 역할만 부여하면 자동 접근이 가능하지만, 각 인스턴스마다 Agent가 설치되어야 합니다
+- 인스턴스 수가 증가해도 추가 비용 없음 (NAT Gateway를 통해 접근하므로 별도 비용 없음)
+- 각 인스턴스에 Agent가 자동 설치되어 별도 구성 불필요
 
-**결론:**
-현재 ASG 최소 구성(2개 인스턴스)에서는 Bastion Host가 비용과 리소스 측면에서 더 효율적입니다. 향후 인스턴스가 10개 이상으로 증가하면 SSM이 상대적으로 유리할 수 있지만, 현재 규모에서는 Bastion Host가 적합하다고 판단했습니다.
+**IAM 역할 구성:**
+
+- EC2 인스턴스에 `AmazonSSMManagedInstanceCore` 정책이 포함된 IAM 역할 부여
+- 사용자는 `AmazonSSMManagedInstanceCore` 정책 또는 `ssm:StartSession` 권한 필요
 
 ## 2. 이미지 빌드 및 배포 흐름 (CI/CD 파이프라인)
 
@@ -1063,6 +1177,29 @@ jobs:
 
 ### 2.2 CodeDeploy 배포 구성
 
+**CodeDeploy 배포 프로세스:**
+
+1. **GitHub Actions에서 배포 트리거**
+   - ECR 이미지 푸시 완료 후 `aws deploy create-deployment` 명령 실행
+   - S3에 저장된 배포 스크립트 위치 지정 (`s3://refit-deployments/backend/appspec.yml`)
+
+2. **CodeDeploy Agent가 S3에서 배포 스크립트 다운로드**
+   - CodeDeploy Agent는 각 EC2 인스턴스에 설치되어 있음
+   - Private Subnet의 EC2 인스턴스에서 S3 접근 시 VPC Gateway Endpoint 사용 (무료)
+   - IAM 역할의 `AmazonS3ReadOnlyAccess` 정책으로 S3 접근 권한 부여
+
+3. **ASG 인스턴스에 배포**
+   - CodeDeploy가 ASG의 모든 인스턴스 목록을 자동으로 감지
+   - 각 인스턴스에서 배포 스크립트 실행 (BeforeInstall → AfterInstall → ApplicationStart → ValidateService)
+
+4. **ECR에서 이미지 Pull**
+   - 배포 스크립트에서 ECR 로그인 및 이미지 Pull 수행
+   - Regional NAT Gateway를 통해 ECR 접근 (Private Subnet에서)
+
+5. **docker-compose를 통한 컨테이너 배포**
+   - Blue-Green 배포: 새 버전을 Green 환경에 배포 후 Health Check 성공 시 전환
+   - Recreate 배포: 기존 컨테이너 중지 후 새 버전 배포
+
 **appspec.yml (Backend):**
 
 ```yaml
@@ -1095,10 +1232,11 @@ set -e
 # 환경 변수 로드
 source /app/.env.prod
 
-# ECR 로그인
+# ECR 로그인 (Regional NAT Gateway 경유)
+# Private Subnet의 EC2 인스턴스에서 ECR 접근 시 Regional NAT Gateway를 통해 인터넷으로 나감
 aws ecr get-login-password --region ap-northeast-2 | docker login --username AWS --password-stdin ${ECR_REGISTRY}
 
-# 이미지 Pull
+# 이미지 Pull (Regional NAT Gateway 경유)
 docker pull ${ECR_REGISTRY}/refit-backend:${IMAGE_TAG}
 
 # Blue-Green 배포
@@ -1190,8 +1328,6 @@ networks:
 | `/api/users/*` | GET, POST, PUT, DELETE | 사용자 관리 | Backend TG |
 | `/api/chat/*` | GET, POST | 채팅 메시지 | Backend TG |
 | `/api/coffee-chat/*` | GET, POST | 커피챗 관리 | Backend TG |
-| `/api/ws/chat` | WebSocket | 채팅 WebSocket | Backend TG |
-| `/api/ws/notification` | WebSocket | 알림 WebSocket | Backend TG |
 | `/health` | GET | Health Check | Backend TG |
 
 **AI Server API 엔드포인트 (Backend 프록시):**
@@ -1207,7 +1343,7 @@ networks:
 - Spring Boot의 `@RestController`에서 `/api/ai/**` 경로를 매핑하고, `RestTemplate` 또는 `WebClient`를 사용하여 RunPod API(`https://api.runpod.io/v1/run`)로 요청을 전달합니다
 - RunPod API Key는 AWS Parameter Store에서 읽어 `Authorization` 헤더에 포함합니다
 - 요청/응답 변환, 에러 처리, 재시도 로직, Circuit Breaker를 Backend에서 구현합니다
-- 비동기 처리: 긴 AI 요청의 경우 Kafka를 통해 비동기 처리하고, 결과는 Redis에 저장 후 WebSocket으로 푸시합니다
+- 비동기 처리: 긴 AI 요청의 경우 Kafka를 통해 비동기 처리하고, 결과는 Redis에 저장합니다
 - Redis 캐싱: 동일 프롬프트/이력서/공고 분석 결과를 캐싱하여 GPU 비용을 절감합니다
 
 **ALB Listener Rules 상세:**
@@ -1216,7 +1352,6 @@ networks:
 Listener: HTTPS (443)
   Rule 1 (Priority: 1):
     Condition:
-      - Path: /api/ws/*
     Action: Forward to Backend Target Group (포트 8080)
     
   Rule 2 (Priority: 2):
@@ -1236,10 +1371,6 @@ Listener: HTTP (80)
     Action: Redirect to HTTPS (443)
 ```
 
-**WebSocket 연결 처리:**
-
-1. 클라이언트가 `wss://api.refit.co.kr/api/ws/chat`로 WebSocket 연결 요청
-2. ALB가 HTTP Upgrade 헤더를 감지하여 WebSocket 연결로 전환
 3. ALB가 Backend Target Group의 인스턴스 중 하나로 연결 라우팅
 4. Backend는 Redis에 세션 정보 저장 (인스턴스 ID, 연결 시간 등)
 5. 클라이언트가 메시지를 보내면, Backend는 Redis에서 세션을 조회하여 처리
@@ -1587,11 +1718,11 @@ RUNPOD_API_URL=https://api.runpod.io/v1
 ```
 
 **참고**: 
-- Kafka는 별도 인스턴스에서 운영하거나 향후 Amazon MSK로 마이그레이션을 검토합니다.
+- Kafka는 EC2 ASG로 운영하여 Backend, Frontend SSR과 함께 스케일링합니다.
 - Redis는 ElastiCache를 사용하므로 컨테이너로 배포하지 않습니다.
 - AI Server는 RunPod Serverless로 배포되므로 별도의 EC2 인스턴스나 컨테이너가 필요하지 않습니다.
 - Backend는 RunPod API를 통해 AI Server에 요청을 보냅니다.
-- WebSocket 연결은 ALB가 자동으로 처리하며, Backend는 Redis 세션 스토어를 사용하여 여러 인스턴스 간 세션을 공유합니다.
+- Backend는 Redis 세션 스토어를 사용하여 여러 인스턴스 간 세션을 공유합니다.
 
 ---
 
@@ -1673,7 +1804,7 @@ Big Bang 배포 시 GitHub Actions를 사용하여 CI 파이프라인을 구축�
 1.4에서 ASG 도입이 필요하다고 판단했고 Part 3에서 Backend ASG를 별도로 운영하기로 결정했습니다. AI Server는 RunPod Serverless로 운영하므로 ASG가 필요 없습니다. ASG가 도입되면 배포 방식이 완전히 달라질 것으로 예상됩니다.
 
 현재 단일 인스턴스 환경에서는:
-- Bastion Host를 통해 SSH로 접속하여 docker-compose로 배포하면 됩니다.
+- SSM Session Manager를 통해 접속하여 docker-compose로 배포하면 됩니다.
 - 배포 대상이 명확합니다 (단일 인스턴스)
 
 하지만 ASG 환경에서는:
@@ -1759,11 +1890,11 @@ Part 3에서 Backend는 Blue-Green 배포 전략을 사용하기로 결정했습
 
 **선택 근거:**
 
-현재 단일 인스턴스 환경에서는 GitHub Actions로 CD를 처리할 수 있습니다. Bastion Host를 통해 SSH로 접속하여 docker-compose로 배포하면 되고, 배포 대상이 명확합니다.
+현재 단일 인스턴스 환경에서는 GitHub Actions로 CD를 처리할 수 있습니다. SSM Session Manager를 통해 접속하여 docker-compose로 배포하면 되고, 배포 대상이 명확합니다.
 
 하지만 ASG가 도입되면 위에서 언급한 문제들이 발생합니다. GitHub Actions로 ASG 배포를 처리하려면 ASG 인스턴스 목록을 동적으로 가져와 배포해야 하며, Blue-Green 배포를 수동으로 구현해야 하며, 배포 중 ASG가 스케일링되면 배포 로직과 충돌할 수 있습니다. 공채 시즌 트래픽 급증 시 빠른 배포가 필요하며, 이런 복잡한 스크립트는 배포 시간을 지연시키고 실수 가능성을 높입니다.
 
-CodeDeploy는 ASG와 네이티브하게 통합되어 있어 ASG 인스턴스에 자동으로 배포되며, ASG가 스케일링되어 새 인스턴스를 추가해도 CodeDeploy가 자동으로 새 인스턴스에 배포합니다. Blue-Green 배포를 내장 기능으로 지원하여 ALB Target Group 조작, Health Check, 포트 전환을 CodeDeploy가 자동으로 처리하므로, 복잡한 스크립트를 작성할 필요가 없습니다. 배포 실패 시 자동 롤백 기능도 내장되어 있습니다.
+CodeDeploy는 ASG와 네이티브하게 통합되어 있어 ASG 인스턴스에 자동으로 배포됩니다. ASG가 스케일링되어 새 인스턴스를 추가하면 CodeDeploy가 자동으로 새 인스턴스 목록을 감지하고 배포를 수행합니다 (ASG Refresh). Blue-Green 배포를 내장 기능으로 지원하여 ALB Target Group 조작, Health Check, 포트 전환을 CodeDeploy가 자동으로 처리하므로, 복잡한 스크립트를 작성할 필요가 없습니다. 배포 실패 시 자동 롤백 기능도 내장되어 있습니다.
 
 **Trade-off 분석:**
 
@@ -1808,16 +1939,29 @@ CI와 CD를 분리하여 다음과 같이 구성하기로 했습니다:
 
 **CD 파이프라인 (AWS CodeDeploy):**
 1. GitHub Actions에서 배포 트리거 (또는 수동 배포)
-2. S3에서 배포 스크립트 다운로드
+   - `aws deploy create-deployment` 명령으로 CodeDeploy 배포 시작
+   - S3에 저장된 배포 스크립트(appspec.yml, 배포 스크립트) 위치 지정
+2. CodeDeploy Agent가 S3에서 배포 스크립트 다운로드
+   - CodeDeploy Agent는 각 EC2 인스턴스에 설치되어 있음
+   - Private Subnet의 EC2 인스턴스에서 S3 접근 시 VPC Gateway Endpoint 사용 (무료, NAT Gateway 비용 절감)
+   - IAM 역할(`refit-backend-ec2-role`, `refit-frontend-ec2-role`)의 `AmazonS3ReadOnlyAccess` 정책으로 S3 접근 권한 부여
 3. ASG 인스턴스에 배포 (Blue-Green 또는 Recreate 전략)
+   - CodeDeploy가 ASG의 모든 인스턴스 목록을 자동으로 감지
+   - 각 인스턴스에서 배포 스크립트 실행 (BeforeInstall → AfterInstall → ApplicationStart → ValidateService)
 4. ECR에서 이미지 Pull
+   - 배포 스크립트에서 ECR 로그인 및 이미지 Pull 수행
+   - Regional NAT Gateway를 통해 ECR 접근 (Private Subnet에서)
 5. docker-compose를 통한 컨테이너 배포
+   - Blue-Green 배포: 새 버전을 Green 환경에 배포 후 Health Check 성공 시 전환
+   - Recreate 배포: 기존 컨테이너 중지 후 새 버전 배포
 6. Health Check
+   - `/health` 엔드포인트로 서비스 정상 동작 확인
+   - Health Check 실패 시 자동 롤백
 7. 배포 성공/실패 알림 (Slack)
 
 **현재 단일 인스턴스 환경:**
 - 현재는 단일 인스턴스 환경이므로 GitHub Actions로 CD를 처리할 수 있습니다
-- ASG 도입 전까지는 GitHub Actions에서 Bastion Host를 통한 배포를 유지합니다
+- ASG 도입 전까지는 GitHub Actions에서 SSM Session Manager를 통한 배포를 유지합니다
 - ASG 도입과 동시에 CodeDeploy로 전환합니다
 
 이렇게 구성하면 CI는 GitHub Actions의 장점을 활용하고 CD는 ASG 환경에 최적화된 CodeDeploy를 사용하여 배포 안정성을 높일 수 있을 것으로 예상됩니다.
@@ -1988,7 +2132,7 @@ MAU 10만 규모에서는 서비스별로 인스턴스를 분리하므로, 각 �
 **Backend 부하 분석:**
 - 평시: DAU 5,000 ~ 8,000명, API 요청 약 10,000 ~ 24,000건/일
 - 공채 시즌: DAU 30,000 ~ 50,000명, API 요청 약 60,000 ~ 150,000건/일 (5 ~ 7배 증가)
-- 주요 작업: 채팅 메시지 저장/조회(DB I/O), WebSocket 연결 관리
+- 주요 작업: 채팅 메시지 저장/조회(DB I/O), 세션 관리
 - 리소스 요구사항: CPU 중간(동시 요청 처리), Memory 중간(DB 연결 풀, 세션 관리)
 
 **AI Server 부하 분석:**
@@ -2001,8 +2145,8 @@ MAU 10만 규모에서는 서비스별로 인스턴스를 분리하므로, 각 �
 
 | 서비스 | 인스턴스 타입 | 인스턴스당 컨테이너 | 컨테이너당 리소스 | ASG Min/Max | 처리 용량 (상시) | 처리 용량 (최대) | 목표 달성 여부 |
 |:-------|:------------|:-----------------|:----------------|:-----------|:---------------|:---------------|:-------------|
-| **Backend** | t4g.medium (2 vCPU / 4GB RAM) | 2개 | CPU: 1.0, Memory: 512MB | Min: 2, Max: 10 | 약 8,000 ~ 16,000 DAU (4개 컨테이너) | 약 40,000 ~ 80,000 DAU (20개 컨테이너) | 공채 시즌 DAU 30,000 ~ 50,000명 처리 가능 |
-| **Frontend SSR** | t4g.medium (2 vCPU / 4GB RAM) | CPU: 1.0, Memory: 512MB | Min: 2, Max: 6 | 약 2,000 ~ 5,000 DAU | 약 6,000 ~ 15,000 DAU | 빠른 스케일 아웃 및 리소스 여유 확보 |
+| **Backend** | t4g.medium (2 vCPU / 4GB RAM) | 2개 | CPU: 1.0, Memory: 1GB | Min: 2, Max: 10 | 약 8,000 ~ 16,000 DAU (4개 컨테이너) | 약 40,000 ~ 80,000 DAU (20개 컨테이너) | 공채 시즌 DAU 30,000 ~ 50,000명 처리 가능 |
+| **Frontend SSR** | t4g.medium (2 vCPU / 4GB RAM) | 1개 | CPU: 1.0, Memory: 2GB | Min: 2, Max: 6 | 약 2,000 ~ 5,000 DAU | 약 6,000 ~ 15,000 DAU | 빠른 스케일 아웃 및 리소스 여유 확보 |
 | **Kafka** | t4g.medium (2 vCPU / 4GB RAM) | 1개 (브로커) | Min: 2, Max: 3 | 약 50,000 ~ 100,000 DAU (2개 브로커) | 약 150,000 ~ 300,000 DAU (3개 브로커) | 프로덕션 고가용성 확보 (상시 2개, 공채 시즌 3개) |
 
 **인스턴스 스펙별 처리 용량 (벤치마크 참고):**
@@ -2023,8 +2167,8 @@ MAU 10만 규모에서는 서비스별로 인스턴스를 분리하므로, 각 �
 - **최대 10개**: 공채 시즌 DAU 30,000 ~ 50,000명 처리 목표 달성
 - **인스턴스당 컨테이너 수**: 2개 (t4g.medium의 리소스 여유를 활용하여 인스턴스당 2개 컨테이너 운영)
   - 인스턴스당 CPU: 2.0 vCPU, Memory: 4GB
-  - 컨테이너당 리소스: CPU 1.0, Memory 512MB
-  - 인스턴스당 총 사용: CPU 2.0, Memory 1GB (리소스 여유 확보)
+  - 컨테이너당 리소스: CPU 1.0, Memory 1GB (Spring Boot JVM 힙 메모리 및 메타스페이스 고려)
+  - 인스턴스당 총 사용: CPU 2.0, Memory 2GB (OS 및 시스템 프로세스용 약 2GB 여유)
 - **처리 용량**: 
   - 인스턴스당 약 1,000 ~ 2,000 RPS (컨테이너 2개 × 500 ~ 1,000 RPS)
   - 인스턴스당 약 4,000 ~ 8,000 DAU (컨테이너 2개 × 2,000 ~ 4,000 DAU)
@@ -2135,10 +2279,10 @@ MAU 10만 규모에서는 서비스별로 인스턴스를 분리하므로, 각 �
 - **인스턴스당 컨테이너 수**: 2개
 - **컨테이너당 리소스 할당**:
   - CPU: 1.0 vCPU (인스턴스의 50%)
-  - Memory: 512MB (인스턴스의 12.5%)
+  - Memory: 1GB (인스턴스의 25%, Spring Boot JVM 힙 메모리 및 메타스페이스 고려)
 - **리소스 여유**: 
   - CPU 여유: 0% (2개 컨테이너가 전체 CPU 사용)
-  - Memory 여유: 약 3GB (OS 및 시스템 프로세스용)
+  - Memory 여유: 약 2GB (OS 및 시스템 프로세스용)
 - **적합성 검토**: 적합
   - t4g.medium의 리소스로 인스턴스당 2개 컨테이너 운영 가능
   - 공채 시즌 STEP 2에서 5개 인스턴스 = 10개 컨테이너 상시 대기 목표 달성
@@ -2159,6 +2303,7 @@ MAU 10만 규모에서는 서비스별로 인스턴스를 분리하므로, 각 �
 - **vCPU**: 2.0
 - **RAM**: 4GB
 - **인스턴스당 브로커 수**: 1개 (Kafka 브로커는 인스턴스당 1개 권장)
+- **브로커 JVM 힙 메모리**: 1GB~2GB (KAFKA_HEAP_OPTS 설정, OS 및 시스템 프로세스용 여유 확보)
 - **상시 구성**: Min 2개 (복제 계수 2)
   - 프로덕션 환경에서 고가용성 확보를 위한 최소 구성
   - 단일 브로커 장애 시에도 서비스 지속 가능
@@ -2287,12 +2432,15 @@ CI/CD 파이프라인을 통해 가장 먼저 배포되는 환경으로, 블루-
 
 | 항목 | 개발 서버 | 운영 서버 |
 |:-----|:---------|:---------|
-| **인스턴스 구성** | 단일 인스턴스 (t4g.medium) | 다중 인스턴스 (ASG) |
-| **데이터베이스** | PostgreSQL 컨테이너 | RDS PostgreSQL |
-| **메시지 브로커** | Kafka 컨테이너 | Kafka 컨테이너 (별도 인스턴스) |
-| **세션 스토어** | Redis 컨테이너 | ElastiCache Redis |
+| **인스턴스 구성** | 단일 인스턴스 (t4g.small) | 다중 인스턴스 (ASG, Multi-AZ) |
+| **AZ 구성** | 단일 AZ (AZ-1) | Multi-AZ (AZ-1, AZ-2) |
+| **데이터베이스** | PostgreSQL 컨테이너 | RDS PostgreSQL (Primary + Replica) |
+| **메시지 브로커** | Kafka 컨테이너 (단일 인스턴스) | Kafka ASG (Min:2, Max:3, Multi-AZ) |
+| **세션 스토어** | Redis 컨테이너 | ElastiCache Valkey (Multi-AZ) |
+| **ALB** | 없음 | Public ALB + Internal ALB (Multi-AZ) |
+| **NAT** | NAT Instance (t3.nano) | Regional NAT Gateway |
 | **배포 전략** | 블루-그린 배포 테스트 | 블루-그린 배포 (무중단) |
-| **비용 최적화** | 최소 사양 인스턴스 사용 | 서비스별 ASG로 독립적 스케일링 |
+| **월 비용** | 약 $25.57 | $204.85 (예산 내) / $260.36 (가용성 우선) |
 
 이렇게 구성하면 동일한 Docker 이미지를 사용하면서도 환경별로 다른 인프라 구성을 적용하여 개발 효율성과 운영 안정성을 모두 확보할 수 있습니다.
 
@@ -2339,7 +2487,7 @@ CloudWatch도 고려해봤지만, AWS 서비스 메트릭 수집에는 유리하
 | **애플리케이션** | API 응답 시간, 에러율 | 10초 | 서비스 품질 모니터링 |
 | **데이터베이스** | 연결 수, 쿼리 실행 시간 | 30초 | 변화가 완만하여 30초로 충분 |
 | **메시지 브로커** | Kafka 토픽 파티션 lag, 메시지 처리율 | 10초 | 비동기 처리 모니터링 |
-| **세션 스토어** | Redis 메모리 사용량, 연결 수 | 10초 | WebSocket 세션 관리 |
+| **세션 스토어** | Redis 메모리 사용량, 연결 수 | 10초 | 세션 관리 |
 
 ### 2.2 메트릭 보관 정책
 
@@ -2409,11 +2557,10 @@ Docker 도입 시 비용이 얼마나 증가할지 고려하였습니다. 비용
 
 | 인스턴스 | 타입 | 월 비용 | ASG 최소/최대 | 선택 근거 |
 |:---------|:-----|:-------|:------------|:---------|
-| Backend ASG (최소) | t4g.medium | $24.53 × 2 = $49.06 | 2 ~ 6 | Backend 컨테이너 실행 |
-| Frontend SSR ASG (최소) | t4g.small | $12.26 × 2 = $24.52 | 2 ~ 4 | Next.js SSR 서버 실행 |
-| Kafka | t4g.medium | $24.53 | 1 ~ 2 | 메시지 브로커 |
-| Bastion Host | t3.micro | $7.50 | 1 | VPN 서버 |
-| **EC2 소계** | - | - | - | **$105.61** (최소 구성 기준) |
+| Backend ASG (최소) | t4g.medium | $24.53 × 2 = $49.06 | 2 ~ 10 | Backend 컨테이너 실행 |
+| Frontend SSR ASG (최소) | t4g.medium | $24.53 × 2 = $49.06 | 2 ~ 6 | Next.js SSR 서버 실행 |
+| Kafka ASG (최소) | t4g.medium | $24.53 × 2 = $49.06 | 2 ~ 3 | 메시지 브로커 |
+| **EC2 소계** | - | - | - | **$147.18** (최소 구성 기준) |
 | **RunPod Serverless** | - | 사용량 기반 | 자동 스케일링 | AI Server (요청 시에만 실행, 평시 비용 최소화) |
 
 **참고**: 
@@ -2428,9 +2575,8 @@ Docker 도입 시 비용이 얼마나 증가할지 고려하였습니다. 비용
 |:-----|:-----|:-----|:-------|
 | Backend ASG (인스턴스당) | 30GB × 2 = 60GB | $0.10/GB | $6.00 |
 | Frontend SSR ASG (인스턴스당) | 20GB × 2 = 40GB | $0.10/GB | $4.00 |
-| Kafka | 50GB | $0.10/GB | $5.00 |
-| Bastion Host | 8GB | $0.10/GB | $0.80 |
-| **EBS 소계** | - | - | **$15.80** (최소 구성 기준) |
+| Kafka ASG (인스턴스당) | 50GB × 2 = 100GB | $0.10/GB | $10.00 |
+| **EBS 소계** | - | - | **$20.00** (최소 구성 기준) |
 
 **참고**: RDS는 별도 스토리지 비용이 포함되어 있습니다.
 
@@ -2452,51 +2598,55 @@ Docker 도입 시 비용이 얼마나 증가할지 고려하였습니다. 비용
 
 | 서비스 | 사용량 | 단가 | 월 비용 |
 |:-------|:------|:-----|:-------|
-| ALB | - | $16.20/월 + 데이터 전송 | $16.20 + $5.00 = $21.20 |
+| Public ALB | - | $16.20/월 + 데이터 전송 | $16.20 + $5.00 = $21.20 |
+| Internal ALB | - | $16.20/월 (VPC 내부 통신, 데이터 전송 비용 없음) | $16.20 |
+| Regional NAT Gateway | - | 시간당 $0.045 + 데이터 처리 | 약 $32.40/월 (사용량 기반, S3 제외) |
+| VPC Gateway Endpoint (S3) | - | 무료 | $0.00 |
 | WAF | - | $5.00/월 | $5.00 |
 | ECR | 0.2GB | $0.10/GB | $0.02 |
 | S3 (Frontend 정적 파일) | 1GB | $0.023/GB | $0.02 |
 | CloudFront (데이터 전송) | 50GB | $0.085/GB | $4.25 |
 | 모니터링 스토리지 | 2GB | $0.10/GB | $0.20 |
-| **기타 소계** | - | - | **$30.69** |
+| **기타 소계** | - | - | **$79.29** |
 | **RunPod Serverless** | 사용량 기반 | 초 단위 과금 | 변동 (평시 거의 없음, 공채 시즌 증가) |
 
 ## 3. 총 월 예상 비용 (최소 구성 기준)
 
-**예산 내 최적 구성 (권장):**
+**예산 내 최적 구성:**
 | 구분 | 월 비용 |
 |:-----|:-------|
-| EC2 인스턴스 (Backend 1, Frontend SSR 1, Kafka 1) | $61.32 |
-| EBS 스토리지 (Backend 1, Frontend SSR 1, Kafka 1, Bastion 1) | $10.80 |
+| EC2 인스턴스 (Backend 2, Frontend SSR 2, Kafka 2) | $147.18 |
+| EBS 스토리지 (Backend 2, Frontend SSR 2, Kafka 2) | $20.00 |
 | RDS (PostgreSQL Primary만) | $27.44 |
 | ElastiCache (Valkey) | $26.00 |
-| 기타 AWS 서비스 | $30.69 |
+| 기타 AWS 서비스 | $79.29 |
 | RunPod Serverless | 변동 (평시 거의 없음) |
-| **총계 (RunPod 제외)** | **$156.25** |
+| **총계 (RunPod 제외)** | **$300.01** |
 
 **가용성 우선 구성:**
 | 구분 | 월 비용 |
 |:-----|:-------|
-| EC2 인스턴스 (Backend 2, Frontend SSR 2, Kafka 1) | $98.11 |
-| EBS 스토리지 | $15.80 |
+| EC2 인스턴스 (Backend 2, Frontend SSR 2, Kafka 2) | $147.18 |
+| EBS 스토리지 | $20.00 |
 | RDS (PostgreSQL Primary + Read Replica) | $41.16 |
 | ElastiCache (Valkey) | $26.00 |
-| 기타 AWS 서비스 | $30.69 |
+| 기타 AWS 서비스 | $79.29 |
 | RunPod Serverless | 변동 (평시 거의 없음) |
-| **총계 (RunPod 제외)** | **$211.76** |
+| **총계 (RunPod 제외)** | **$313.73** |
 
 **참고**: 
-- 예산 내 최적 구성: 초기에는 Min: 1로 시작하고 트래픽 증가 시 Min: 2로 조정 (가용성 약간 희생, 예산 내 운영)
-- 가용성 우선 구성: Min: 2로 시작하여 Multi-AZ 보장 (가용성 최우선, 예산 약간 초과)
+- 예산 내 최적 구성: Min: 2로 시작하여 Multi-AZ 보장 (가용성과 비용의 균형)
+- 가용성 우선 구성: Min: 2로 시작하여 Multi-AZ 보장 (가용성 최우선)
 - AI Server는 RunPod Serverless로 운영하므로 EC2 비용이 발생하지 않습니다
 - RunPod Serverless는 요청 시에만 실행되어 평시 비용이 거의 발생하지 않습니다
 - 공채 시즌 트래픽 급증 시 ASG가 자동으로 스케일링되어 비용이 증가할 수 있습니다
+- Kafka는 ASG Min: 2, Max: 3으로 구성하여 평시 비용을 최적화하고 공채 시즌에 확장 가능합니다
 
 ### 3.1 기존 대비 비용 증가
 
 | 항목 | 기존 | Docker 도입 후 | 증가액 |
 |:-----|:----|:--------------|:-------|
-| 월 비용 (RunPod 제외) | $26.93 | $156.25 (예산 내) / $211.76 (가용성 우선) | **+$129.32 / +$184.83** |
+| 월 비용 (RunPod 제외) | $26.93 | $300.01 (예산 내) / $313.73 (가용성 우선) | **+$273.08 / +$286.80** |
 | RunPod Serverless | - | 변동 (평시 거의 없음) | - |
 
 비용이 증가한 이유는 다음과 같습니다:
@@ -2505,7 +2655,7 @@ Docker 도입 시 비용이 얼마나 증가할지 고려하였습니다. 비용
 2. **RDS 도입**: PostgreSQL을 RDS로 전환하고 읽기 전용 복제본 추가 (자동 백업 및 고가용성 확보)
 3. **ElastiCache**: Redis를 ElastiCache로 전환하여 세션 스토어 고가용성 확보
 4. **ALB + WAF**: 로드밸런싱 및 웹 공격 방어
-5. **Bastion Host**: VPN을 통한 안전한 서버 접근
+5. **SSM Session Manager**: 안전한 서버 접근 (VPC 엔드포인트 포함)
 6. **ECR 이미지 저장**: Docker 이미지 저장 비용 추가
 7. **S3 + CloudFront**: Frontend 정적 파일 CDN 배포 비용 추가
 8. **RunPod Serverless**: AI Server를 RunPod Serverless로 운영하여 평시 비용 최소화 (요청 시에만 실행)
@@ -2515,7 +2665,7 @@ Docker 도입 시 비용이 얼마나 증가할지 고려하였습니다. 비용
 - **고가용성**: ASG와 다중 인스턴스로 단일 장애점 제거
 - **확장성**: 공채 시즌 트래픽 급증 시 자동 스케일링으로 서비스 장애 방지
 - **비용 최적화**: AI Server를 RunPod Serverless로 운영하여 평시 비용을 크게 절감 (요청 시에만 실행, 평시 거의 비용 없음)
-- **보안 강화**: WAF, SSM Session Manager, VPC 엔드포인트로 보안 강화
+- **보안 강화**: WAF, SSM Session Manager를 통한 안전한 서버 접근, VPC 엔드포인트로 보안 강화
 - **환경 일관성**: 컨테이너로 개발/운영 환경을 완전히 일치시킬 수 있습니다
 - **배포 시간 단축**: 서버 빌드가 불필요하여 이미지 다운로드만으로 배포 시간이 단축됩니다
 - **롤백 용이성**: 이미지 교체만으로 롤백이 가능합니다
@@ -2527,66 +2677,67 @@ Docker 도입 시 비용이 얼마나 증가할지 고려하였습니다. 비용
 |:-------|:-----|:--------------|:---------|
 | AWS 크레딧 | $690 | **3개월** | 3개월 내에서 자유롭게 사용 가능 (월별 균등 분할 불필요) |
 
-**크레딧 $690 활용 전략:**
+**크레딧 $690 활용 계획 수립 과정:**
 
-크레딧 $690은 3개월 제한이 있지만, 월별로 균등하게 나누지 않고 필요 시 몰아서 사용할 수 있습니다. 공채 시즌(상반기 3 ~ 4월, 하반기 9 ~ 10월) 트래픽 급증 시 비용이 증가하므로, 평시에는 최소 구성으로 운영하고 공채 시즌에 크레딧을 집중 사용하는 전략이 가능합니다.
+실제 프로젝트 일정을 기준으로 각 단계별 운영 기간을 계산했습니다. 프로젝트 전체 기간은 약 3개월이며, v1은 1차 배포 후 1주간(0.25개월), v2는 2차 업데이트 후 v3 개발 완료까지 약 3주간(0.75개월) 운영됩니다. 개발 서버는 전체 프로젝트 기간 동안 운영됩니다.
 
-**시나리오별 크레딧 사용 계획:**
+**단계별 운영 기간 계산:**
+- v1 운영 기간: 1차 배포(2월 2일) ~ v2 업데이트 전(2월 8일) = 약 1주 = **0.25개월**
+- v2 운영 기간: 2차 업데이트(3월 2일) ~ v3 개발 완료(3월 22일) = 약 3주 = **0.75개월**
+- 개발 서버 운영 기간: 전체 기간 = **3개월**
 
-**시나리오 1: 공채 시즌이 크레딧 기간 내에 포함되는 경우**
+**크레딧 $690 활용 계획 (실제 일정 기준):**
 
-예를 들어, 크레딧 기간이 3월 ~ 5월이고 공채 시즌이 3 ~ 4월인 경우:
+| 단계 | 기간 | 월 비용 | 총 비용 | 비고 |
+|:-----|:-----|:-------|:-------|:-----|
+| **v1 (Big Bang)** | 0.25개월 | $26.93 | $6.73 | 1차 배포 후 초기 운영 (1주) |
+| **v2 (Docker + ASG)** | 0.75개월 | $300.01 | $225.01 | 2차 업데이트 후 운영 (3주, 상시 기준) |
+| **개발 서버** | 3개월 | $25.57 | $76.71 | 전체 기간 개발/테스트 환경 |
+| **총계** | 3개월 | - | **$308.45** | 크레딧 $690 내에서 운영 가능, 잔여 $381.55 |
 
-| 구분 | 월 비용 | 비고 |
-|:-----|:-------|:-----|
-| **3월 (공채 시즌)** | $256.25 | 상시 $156.25 + 공채 시즌 추가 $100 |
-| **4월 (공채 시즌)** | $256.25 | 상시 $156.25 + 공채 시즌 추가 $100 |
-| **5월 (평시)** | $156.25 | 상시 비용만 |
-| **3개월 총 비용** | **$668.75** | 크레딧 $690으로 충분, 잔여 $21.25 |
+**v2 단계 상시/공채 시즌 비용 계산:**
 
-**시나리오 2: 공채 시즌이 크레딧 기간 밖에 있는 경우**
+v2 단계는 0.75개월 동안 운영되며, 이 기간 동안 상시 비용과 공채 시즌 비용을 구분하여 계산했습니다:
 
-예를 들어, 크레딧 기간이 6월 ~ 8월이고 공채 시즌이 3 ~ 4월, 9 ~ 10월인 경우:
+**상시 운영 (0.75개월):**
+- 월 비용: $300.01 (예산 내 최적 구성)
+- 총 비용: 0.75개월 × $300.01 = **$225.01**
 
-| 구분 | 월 비용 | 비고 |
-|:-----|:-------|:-----|
-| **6월 (평시)** | $156.25 | 상시 비용만 |
-| **7월 (평시)** | $156.25 | 상시 비용만 |
-| **8월 (평시)** | $156.25 | 상시 비용만 |
-| **3개월 총 비용** | **$468.75** | 크레딧 $690으로 충분, 잔여 $221.25 |
+**공채 시즌 포함 운영 시나리오:**
 
-**시나리오 3: 크레딧을 공채 시즌에 집중 사용하는 경우**
+만약 v2 운영 기간(0.75개월) 중 공채 시즌이 포함되는 경우, ASG 확장으로 인한 추가 비용이 발생합니다:
 
-크레딧 기간을 공채 시즌에 맞춰 설정하는 경우 (예: 3월 ~ 5월, 공채 시즌 3 ~ 4월):
+| 구분 | 기간 | 월 비용 | 총 비용 | 비고 |
+|:-----|:-----|:-------|:-------|:-----|
+| **v1 (Big Bang)** | 0.25개월 | $26.93 | $6.73 | 1차 배포 후 초기 운영 |
+| **v2 상시** | 0.5개월 | $300.01 | $150.01 | 평시 운영 |
+| **v2 공채 시즌** | 0.25개월 | $400.01 | $100.00 | ASG 확장 (추가 $100/월) |
+| **개발 서버** | 3개월 | $25.57 | $76.71 | 전체 기간 개발/테스트 환경 |
+| **총계** | 3개월 | - | **$333.45** | 크레딧 $690 내에서 운영 가능, 잔여 $356.55 |
 
-- **3월 (공채 시즌)**: $256.25
-- **4월 (공채 시즌)**: $256.25
-- **5월 (평시)**: $156.25
-- **총 비용**: $668.75 (크레딧 $690으로 충분, 잔여 $21.25)
+**크레딧 여유분 활용 계획:**
 
-**최적 크레딧 사용 전략:**
+크레딧 $690 중 실제 프로젝트 기간에는 $308.45 ~ $333.45만 사용하므로, 잔여 크레딧($356.55 ~ $381.55)을 다음과 같이 활용할 계획입니다:
 
-1. **공채 시즌이 크레딧 기간 내에 포함되는 경우:**
-   - 평시에는 예산 내 최적 구성(월 $156.25)으로 운영
-   - 공채 시즌에는 ASG가 자동으로 확장되어 비용 증가 (월 약 $256.25)
-   - 크레딧 $690으로 약 2.69개월 운영 가능 (공채 시즌 2개월 + 평시 0.69개월)
-   - **크레딧이 충분하여 추가 결제 불필요**
+1. **향후 공채 시즌 대비**: 공채 시즌(3 ~ 4월, 9 ~ 10월) 트래픽 급증 시 ASG 확장 비용으로 활용
+2. **v3 전환 준비**: Kubernetes 전환 시 추가 인프라 구축 비용으로 활용
+3. **모니터링/로깅 강화**: Prometheus, Grafana, Loki 등 모니터링 도구 추가 비용으로 활용
+4. **백업/DR 강화**: RDS 스냅샷, S3 백업 등 데이터 보호 비용으로 활용
 
-2. **공채 시즌이 크레딧 기간 밖에 있는 경우:**
-   - 평시 비용(월 $156.25)만 발생
-   - 크레딧 $690으로 약 4.42개월 운영 가능
-   - **크레딧이 충분하여 추가 결제 불필요**
+**가용성 우선 구성 시 비용 계산:**
 
-3. **크레딧 기간을 공채 시즌에 맞춰 설정하는 경우 (권장):**
-   - 공채 시즌에 크레딧을 집중 사용하여 최대 효과
-   - 평시에는 최소 구성으로 운영하고, 공채 시즌에 크레딧 사용
-   - 크레딧 $690으로 공채 시즌 2개월 + 평시 0.69개월 운영 가능
-   - **크레딧이 충분하여 추가 결제 불필요**
+만약 가용성 우선 구성($313.73/월)을 선택하는 경우:
 
-**권장 사항:**
-- 크레딧 기간을 공채 시즌(3 ~ 4월 또는 9 ~ 10월)에 맞춰 설정하는 것을 권장합니다
-- 평시에는 예산 내 최적 구성으로 운영하고, 공채 시즌에 크레딧을 집중 사용
-- 크레딧 $690으로 공채 시즌 2개월 운영 시 약 $105.35 부족하므로, 추가 결제 준비 필요
+| 단계 | 기간 | 월 비용 | 총 비용 | 비고 |
+|:-----|:-----|:-------|:-------|:-----|
+| **v1 (Big Bang)** | 0.25개월 | $26.93 | $6.73 | 초기 MVP 운영 |
+| **v2 (Docker + ASG)** | 0.75개월 | $313.73 | $235.30 | 가용성 우선 구성 (상시) |
+| **개발 서버** | 3개월 | $25.57 | $76.71 | 개발/테스트 환경 |
+| **총계** | 3개월 | - | **$319.74** | 크레딧 $690 내에서 운영 가능, 잔여 $370.26 |
+
+**결론:**
+
+실제 프로젝트 일정을 기준으로 계산한 결과, 크레딧 $690 내에서 충분히 운영 가능합니다. 상시 기준으로는 $308.45, 공채 시즌 포함 시에는 $333.45가 소요되며, 잔여 크레딧은 향후 확장(공채 시즌, v3 전환 등)에 활용할 수 있습니다.
 
 ### 3.3 향후 확장 시 비용
 
