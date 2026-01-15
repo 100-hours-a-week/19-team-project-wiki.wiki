@@ -1,3 +1,6 @@
+## 피드백용
+- [NOTION](https://www.notion.so/6-API-MCP-2e84457255fc809a8a34f09a921ebb10?source=copy_link)
+
 # 0. 설계 목적
 
 ## 0-1. 배경 및 문제
