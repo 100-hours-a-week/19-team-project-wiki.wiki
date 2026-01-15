@@ -45,7 +45,7 @@
 ### 2.1 전체 ERD
 
 **ERD Cloud 링크**: [ERD Cloud](https://www.erdcloud.com/d/TsT4E4Cqrxz7erpAb)
-<img width="1342" height="862" alt="image" src="https://github.com/user-attachments/assets/71352b00-dc17-4997-8802-a0443ff02601" />
+<img width="1375" height="873" alt="image" src="https://github.com/user-attachments/assets/c9db9201-ee5f-4c36-8eb7-5d0122ccc4fe" />
 
 
 ### 2.2 도메인별 ERD
@@ -108,6 +108,7 @@ chat_requests (채팅 요청)
 
 
 
+
 ```
 resumes (이력서)
 └── tasks (비동기 작업)
@@ -119,9 +120,10 @@ resumes (이력서)
     │       └── chat_feedback_questions (피드백 질문 마스터)
     └── chat_reviews (구직자→현직자 후기)
 ```
+
 <img width="600" height="230" alt="image" src="https://github.com/user-attachments/assets/1b478971-cc71-41cf-9545-8a26140aa6ad" />
 <img width="600" height="230" alt="image" src="https://github.com/user-attachments/assets/0f09f602-0481-495b-9519-e109c7d8754c" />
-<img width="600" height="230" alt="image" src="https://github.com/user-attachments/assets/6d606e09-51b5-417d-80df-4d4115a97d35" />
+<img width="600" height="230" alt="image" src="https://github.com/user-attachments/assets/f31ce164-5559-4029-ad6e-7ab74c742c24" />
 <img width="600" height="230" alt="image" src="https://github.com/user-attachments/assets/66ba499c-f2cc-481c-a903-159bf2047be0" />
 <img width="600" height="230" alt="image" src="https://github.com/user-attachments/assets/e3fb6b4d-0b86-4bd3-abeb-611aa63d4030" />
 <img width="600" height="230" alt="image" src="https://github.com/user-attachments/assets/0c77fd40-02d8-4f79-bcb3-3a6a05ac3b9a" />
