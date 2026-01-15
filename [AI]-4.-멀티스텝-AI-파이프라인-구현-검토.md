@@ -464,62 +464,42 @@ def report_worker(job_id: str):
 
 ```python
 def reco_sync(query: dict):
-	q_text, filters = build_reco_query(query)
-  q_vec = embed(q_text)
-  candidates = vector_topk(q_vec, filters)
-  ranked = rerank_with_rules(candidates, query)
+    q_text, filters = build_reco_query(query)
+    q_vec = embed(q_text)
+    candidates = vector_topk(q_vec, filters)
+    ranked = rerank_with_rules(candidates, query)
 return ranked
 ```
 
 ## 3.5 Agent(LangGraph 스타일: Router + Tool + 루프 + RAG)
 
 ```python
-def agent_reply(req):
+def agent_reply(req: dict):
     session_id = req["chat_session_id"]
     msg = req["message"]
 
-    intent = router_intent(msg)  # LLM or lightweight classifier
+    intent = router_intent(msg)
 
-    # D1 Slot Filling: 부족해도 추천은 생성, 부족 슬롯 있으면 추가 질문을 같이 보냄
     if intent == "SLOT_FILLING":
-        slots = redis.get(session_id) or {}
+        slots = session_get(session_id)
         slots = update_slots(slots, msg)
 
-        # 1) 현재 슬롯만으로도 추천은 항상 수행
-        recos = reco_sync(slots)  # pgvector topN + rule rerank
-        cards = render_cards(recos, slots)
+        if not slots_complete(slots):
+            session_set(session_id, slots)
+            return stream_text(llm_ask_missing_slots(slots))
 
-        # 2) 부족 슬롯이 있으면 "정확도 향상을 위한 질문"을 추가
-        question = None
-        if slots_missing(slots):  # slots_complete의 반대 개념(필수 슬롯 일부라도 없으면 True)
-            question = llm_ask_missing_slots(slots)  # Gemini Flash
+        recos = reco_sync(slots)
+        return stream_cards(render_cards(recos, slots))
 
-        # 3) 슬롯 상태는 Redis에만 저장(추천 결과는 저장 안 함)
-        redis.set(session_id, slots)
-
-        # 4) 스트리밍: 카드 먼저, 텍스트는 추천 멘트 + (옵션) 추가 질문
-        #    stream_cards_and_text는 SSE/WS로 start -> cards -> text_delta -> end를 보내는 헬퍼라고 가정
-        return stream_cards_and_text(cards=cards, text=compose_reco_text(slots, question))
-
-    # D2 Question Refinement
     if intent == "REFINEMENT":
-        evals = llm_eval_question(msg)  # Gemini Flash
+        evals = llm_eval_question(msg)
         improved = llm_generate_templates(msg, evals)
-        # 텍스트/템플릿을 스트리밍하거나 JSON으로 한 번에 반환 중 택1
         return stream_json(improved)
 
-    # D3 AIMento
-    if intent == "AIMENTO":
-        masked = presidio_mask(msg)
-
-        use_retrieval = llm_decide_rag(masked)
-        contexts = vector_search(masked) if use_retrieval else []
-
-        answer = vllm_generate_persona(masked, contexts)  # Llama 3.1 8B
-        return stream_text(answer)
-
-    # Fallback
-    return stream_text("원하시는 기능이 '추천', '질문 코칭', '상담' 중 어떤 건지 알려주세요.")
+    masked = presidio_mask(msg)
+    use_rag = llm_decide_rag(masked)
+    contexts = vector_search(masked) if use_rag else []
+    return stream_text(vllm_generate_persona(masked, contexts))
 
 ```
 
