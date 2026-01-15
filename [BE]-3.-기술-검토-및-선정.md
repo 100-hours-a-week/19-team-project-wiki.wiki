@@ -2,7 +2,7 @@
 
 > **프로젝트**: RE-FIT - 현직자-구직자 매칭 및 이력서 진단 플랫폼  
 > **작성일**: 2025-01-14  
-> **버전**: v4.0 (최종 수정)
+> **버전**: v5.0 (최종 수정)
 
 ---
 
@@ -19,7 +19,7 @@
    - 2.4 비동기 처리 모델 선택
 3. [데이터베이스 선정](#3-데이터베이스-선정)
    - 3.1 PostgreSQL vs MySQL vs MongoDB
-   - 3.2 하이브리드 전략 (PostgreSQL + MongoDB)
+   - 3.2 하이브리드 전략 (PostgreSQL 확장 전략)
    - 3.3 버전별 DB 전략
 4. [메시지 큐 선정](#4-메시지-큐-선정)
    - 4.1 RabbitMQ vs Kafka 상세 비교
@@ -30,6 +30,52 @@
    - 5.1 V1 (MVP)
    - 5.2 V2 (Seasonality 대응 + 채팅 안정성)
    - 5.3 V3 (확장)
+---
+---
+
+## 🎯 최종 선정 기술 스택 (Quick View)
+
+### V1 (MVP)
+```
+├─ 언어: Java 21
+├─ 프레임워크: Spring Boot 4.0.1
+├─ DB: PostgreSQL (단일)
+├─ 비동기: 동기 처리
+└─ 서버: 단일 인스턴스
+```
+
+### V2 (Seasonality 대응) ⭐ 핵심
+```
+├─ 언어: Java 21
+├─ 프레임워크: Spring Boot 4.0.1
+├─ 동시성: Virtual Threads
+├─ DB: PostgreSQL (Primary + Replica)
+├─ 캐시: Redis (Pub/Sub, Session)
+├─ 메시지 큐: Kafka KRaft (채팅만)
+└─ 서버: 다중 인스턴스 + ALB
+```
+
+### V3 (확장)
+```
+├─ 언어: Java 21
+├─ 프레임워크: Spring Boot 4.0.1
+├─ 동시성: Virtual Threads
+├─ DB: PostgreSQL (Primary + 2 Replicas) + pgvector
+├─ 캐시: Redis (분산)
+├─ 메시지 큐: Kafka KRaft (전체 비동기)
+└─ 서버: Auto Scaling
+```
+
+### 핵심 선정 근거
+
+| 기술 | 선택 이유 |
+|------|----------|
+| **Java 21** | Virtual Threads → Burst Traffic 대응 |
+| **Spring Boot 4.0.1** | Virtual Threads 1급 시민, Observability 강화 |
+| **Virtual Threads** | ThreadPool 대비 동시 처리량 4~5배 향상 (예상) |
+| **Kafka KRaft** | 채팅 메시지 유실 0%, 순서 보장, 재처리 자동화 |
+| **Redis + Kafka** | 실시간성(< 1ms) + 안정성(영구 보관) 동시 확보 |
+
 ---
 
 ## 🎯 RE-FIT 서비스 특성
@@ -247,50 +293,6 @@ ExecutorService executor = Executors.newVirtualThreadPerTaskExecutor();
 ##### 선정 근거
 
 **1. Burst Traffic 대응 (최우선)**
-
-RE-FIT의 공채 마감 직전 시나리오:
-
-```
-동시 AI 분석 요청: 5,000건
-각 요청 처리 시간: 10초 (AI API 호출)
-
-┌─────────────────────────────────────────────────┐
-│         Java 11/17 (Platform Threads)           │
-└─────────────────────────────────────────────────┘
-
-ThreadPool 16개:
-├─ 1차: 16건 처리 (10초)
-├─ 2차: 16건 처리 (10초)
-├─ ...
-└─ 313차: 8건 처리 (10초)
-총 소요 시간: 3,130초 (약 52분)
-성공률: 0.3% (Queue Capacity 100 초과분 실패)
-
-ThreadPool 256개 (인스턴스 확장):
-├─ 1차: 256건 처리 (10초)
-├─ 2차: 256건 처리 (10초)
-├─ ...
-└─ 20차: 128건 처리 (10초)
-총 소요 시간: 200초 (약 3분)
-성공률: 25% (Queue 1,000 초과분 실패)
-
-
-┌─────────────────────────────────────────────────┐
-│           Java 21 (Virtual Threads)             │
-└─────────────────────────────────────────────────┘
-
-Virtual Threads 5,000개:
-├─ 모든 요청이 Virtual Thread로 실행
-├─ AI API 대기 중(9초):
-│   - Virtual Thread는 Carrier에서 언마운트
-│   - Carrier Thread는 다른 Virtual Thread 실행
-├─ AI API 응답 시:
-│   - Virtual Thread가 다시 Carrier에 마운트
-│   - 처리 완료
-└─ 예상 총 소요 시간: 10-15초
-예상 성공률: 100%
-
-```
 
 **예상 성능 비교 표**
 
@@ -1089,106 +1091,60 @@ Spring Data JPA:
 결론: PostgreSQL/MySQL 필수
 ```
 
-#### 2. 비정형 데이터 (NoSQL 적합)
+#### 2. AI 생성 데이터 (JSONB로 충분)
 ```
-**비정형 데이터 (NoSQL):**
-- AI 분석 리포트 (JSON 구조 가변)
-- 특징: 스키마 유연성, 읽기 >> 쓰기 → MongoDB
-결론: MongoDB 적합
-```
-
----
-
-### 3.2 🏗️ 하이브리드 전략 (PostgreSQL + MongoDB)
-
-#### PostgreSQL (Main DB)
-
-**담당 데이터:**
-- 사용자, 인증, 프로필
-- 채팅 (메시지, 방)
-- 매칭, 리뷰
-- 결제, 구독
-
-**선정 근거:**
-```
-✅ Spring JPA 완벽 호환
-✅ 트랜잭션 필수 데이터
-✅ JSONB로 일부 유연성 확보
-✅ 팀 경험 풍부
-```
-
-#### MongoDB (분석 리포트 전용)
-
-**담당 데이터:**
-- AI 이력서 분석 리포트
-- 면접 준비 가이드 (AI 생성)
-- 추천 직무 리포트
-
-**선정 근거:**
-```
-✅ 스키마 유연성 (AI 모델 변경)
-✅ JSON 네이티브 지원
-✅ 빠른 읽기 성능
-✅ 수평 확장 용이
-```
-
-**구현 예시:**
-```java
-// PostgreSQL: 메타 정보
-@Entity
-public class ResumeAnalysis {
-    @Id
-    private Long id;
-    private Long userId;
-    private String mongoReportId;  // ← MongoDB 참조
-    private AnalysisStatus status;
-    private LocalDateTime createdAt;
-}
-
-// MongoDB: 실제 리포트
-@Document(collection = "analysis_reports")
-public class AnalysisReport {
-    @Id
-    private String id;
-    private Long analysisId;  // ← PostgreSQL 역참조
-    private Map report;  // 유연한 구조
-    private String aiVersion;
-}
-
-// Service
-@Service
-public class AnalysisService {
-    
-    private final AnalysisRepository pgRepo;  // PostgreSQL
-    private final ReportRepository mongoRepo;  // MongoDB
-    
-    @Transactional
-    public void saveAnalysis(Long userId, Map report) {
-        // 1. PostgreSQL: 메타 정보 저장
-        ResumeAnalysis analysis = new ResumeAnalysis(userId);
-        analysis = pgRepo.save(analysis);
-        
-        // 2. MongoDB: 리포트 저장
-        AnalysisReport mongoReport = new AnalysisReport(analysis.getId(), report);
-        mongoReport = mongoRepo.save(mongoReport);
-        
-        // 3. PostgreSQL: MongoDB ID 연결
-        analysis.setMongoReportId(mongoReport.getId());
-        pgRepo.save(analysis);
-    }
-}
+**AI 생성 데이터 (JSONB):**
+- 이력서 원본: resumes.content_json
+- AI 리포트 결과: reports.result_json
+- 특징:
+  • 조회 기준은 항상 PK 기반
+  • JSON 내부 검색 거의 없음
+  • 생성 후 불변 데이터
+결론: PostgreSQL JSONB로 충분
 ```
 
 ---
 
-### 3.3 📊 버전별 DB 전략
+### 3.2 🏗️ PostgreSQL 단일 DB + 확장 전략
 
+#### PostgreSQL (Single Source of Truth)
+
+**담당 데이터:**
+- 사용자 / 인증 / 프로필
+- 채팅 / 피드백 / 리뷰
+- 이력서 (JSONB)
+- AI 리포트 결과 (JSONB)
+- 알림 / 작업(Task)
+
+
+**선정 근거:**
+```
+- 강력한 트랜잭션 및 FK
+- JSONB로 문서형 데이터 충분히 처리
+- 운영 단순성 (백업/복구/마이그레이션)
+- pgvector 확장 가능
+
+```
+
+---
+
+### 3.3 🧠 AI 연계를 위한 pgvector 전략
+> MongoDB 대신 **PostgreSQL 확장(pgvector)**을 사용하여  
+> AI 의미 기반 연산만 분리한다.
+
+#### 역할 분리
+
+| 역할 | 저장 방식 |
+|------|-----------|
+| 원본 데이터 | PostgreSQL JSONB |
+| AI 결과 | PostgreSQL JSONB |
+| 의미 검색/유사도 | PostgreSQL + pgvector |
+
+
+### 3.4 버전별 DB 전략
 #### V1 (MVP): PostgreSQL Only
 ```
 구성: PostgreSQL 단일 인스턴스
-저장:
-├─ 모든 데이터 PostgreSQL
-└─ 리포트도 JSONB 컬럼 사용
 
 장점:
 ✅ 단순한 구조
@@ -1200,15 +1156,15 @@ public class AnalysisService {
 ⚠️ 복잡한 JSON 쿼리 성능 저하
 ```
 
-#### V2 (성장): PostgreSQL + MongoDB
+#### V2 (성장): PostgreSQL
 ```
 구성:
 ├─ PostgreSQL (Primary + Replica)
-└─ MongoDB (단일 인스턴스)
+└─ pgvector (Embedding 검색)
+
 
 저장:
-├─ PostgreSQL: 트랜잭션 데이터
-└─ MongoDB: AI 리포트
+└─ PostgreSQL: 트랜잭션 데이터
 
 도입 시점:
 ├─ AI 리포트 스키마 변경 빈번
@@ -1216,12 +1172,12 @@ public class AnalysisService {
 └─ 복잡한 JSON 쿼리 필요
 ```
 
-#### V3 (확장): PostgreSQL + MongoDB Cluster
+#### V3 (확장): PostgreSQL
 ```
 구성:
 ├─ PostgreSQL (Primary + 2 Replicas)
-└─ MongoDB (3 Node Replica Set)
-
+├─ pgvector (Embedding 검색)
+└─ JSONB 기반 리포트/이력서 저장
 ```
 
 ---
@@ -1248,9 +1204,8 @@ public class AnalysisService {
 | 용도 | 선택 | 이유 |
 |------|------|------|
 | **Main DB** | PostgreSQL | 트랜잭션, JSONB, 확장성 |
-| **분석 리포트** | MongoDB (V2+) | 스키마 유연성, 성능 |
-
----
+| **AI 리포트/이력서** | PostgreSQL (JSONB) | PK 기반 조회, 강한 정합성 |
+| **의미 검색/유사도** | pgvector | AI 전용 연산 분리 |
 
 ## 4. 메시지 큐 선정
 
@@ -1424,7 +1379,7 @@ Kafka 처리 능력:
 └─ 운영 인력: 지속적 관리 필요
 
 결론: 
-├─ V1은 @Async (ThreadPool)로 충분
+├─ V1은 동기처리로 충분
 ├─ Kafka는 과도한 리소스 투입
 └─ YAGNI 원칙 위배
 
@@ -1512,9 +1467,9 @@ V3: Kafka 확대 (모든 비동기 작업)
 |------|----|----|-----|
 | **채팅 실시간** | STOMP (단일 서버) | STOMP + Redis Pub/Sub | STOMP + Redis + Kafka |
 | **채팅 영구 보관** | PostgreSQL | PostgreSQL + Kafka | PostgreSQL + Kafka |
-| **AI 생성 큐** | 동기 → @Async | **@Async + Virtual Threads** | **Kafka** |
-| **이메일 발송** | 동기 → @Async | **@Async + Virtual Threads** | **Kafka** |
-| **알림 발송** | 동기 → @Async | **@Async + Virtual Threads** | **Kafka** |
+| **AI 생성 큐** | 동기 처리 | **Virtual Threads** | **Kafka** |
+| **이메일 발송** | 동기 처리 | **Virtual Threads** | **Kafka** |
+| **알림 발송** | 동기 처리 | **Virtual Threads** | **Kafka** |
 | **Redis** | ❌ | ✅ (필수) | ✅ (필수) |
 | **RabbitMQ** | ❌ | ❌ | ❌ |
 | **Kafka** | ❌ | **✅ (채팅만)** | ✅ (전체) |
@@ -1527,9 +1482,9 @@ Kafka Topics:
 └─ chat-messages (채팅 영구 보관)
 
 비동기 작업:
-├─ AI 생성: @Async + Virtual Threads
-├─ 이메일: @Async + Virtual Threads
-└─ 알림: @Async + Virtual Threads
+├─ AI 생성: Virtual Threads
+├─ 이메일: Virtual Threads
+└─ 알림: Virtual Threads
 
 이유: 채팅만 메시지 유실이 크리티컬
 ```
@@ -1600,9 +1555,9 @@ Kafka Topics:
 #### 🛠️ 기술 스택
 ```
 언어: Java 21
-프레임워크: Spring Boot 3.4.x
+프레임워크: Spring Boot 4.0.x
 DB: PostgreSQL (단일 인스턴스)
-비동기 처리: 동기 → 점진적 @Async 도입
+비동기 처리: 동기 처리만 (Virtual Threads 미사용)
 서버: 단일 서버 (t3.medium)
 ```
 
@@ -1632,9 +1587,9 @@ DB: PostgreSQL (단일 인스턴스)
 
 ```
 언어: Java 21
-프레임워크: Spring Boot 3.4.x
+프레임워크: Spring Boot 4.0.1
 동시성: Virtual Threads ← 핵심 !
-비동기 처리: @Async + Virtual Thread Executor
+비동기 처리: Virtual Thread Executor
 캐싱: Redis (Pub/Sub, Session, Cache)
 메시지 큐: Kafka (채팅 메시지만) ← 추가!
 DB: PostgreSQL (Read Replica 추가)
@@ -1646,7 +1601,7 @@ DB: PostgreSQL (Read Replica 추가)
 > 상세 구현은 2.4(Virtual Threads), 4.2(Kafka 하이브리드) 참조
 
 **기술 스택 변경점:**
-- Virtual Threads: Executor만 교체
+- Virtual Threads
 - Redis + Kafka: 하이브리드 아키텍처
 - PostgreSQL: Read Replica 추가
 
@@ -1686,7 +1641,7 @@ DB: PostgreSQL (Read Replica 추가)
 ```
 V2:
 ├─ Kafka: 채팅 메시지만
-└─ 비동기 작업: @Async + Virtual Threads
+└─ 비동기 작업: Virtual Threads
 
 V3 (변경):
 ├─ Kafka: 모든 비동기 작업 통합 ← 확장
@@ -1756,7 +1711,7 @@ V3 (변경):
 | **언어** | Java 21 | Virtual Threads (Burst Traffic 대응) |
 | **프레임워크** | Spring Boot 4.0.1 | Virtual Threads 지원, 안정성 |
 | **동시성 모델** | Virtual Threads | Burst 5,000건 → 10초 처리 (약 400배 향상, 예상) |
-| **비동기 처리** | @Async + Virtual Threads | 코드 변경 없이 성능 향상 |
+| **비동기 처리** | Virtual Threads | 코드 변경 없이 성능 향상 |
 | **캐싱** | Redis | Pub/Sub, Session, Cache |
 | **메시지 큐** | Kafka (V2부터) | 채팅 영구 보관 (V2), 전체 통합 (V3) |
 
@@ -1764,7 +1719,7 @@ V3 (변경):
 
 ```
 V1 (MVP):
-├─ Java 21 + @Async
+├─ Java 21 
 └─ 빠른 출시, 비용 최소화
 
 V2 (Seasonality 대응 + 채팅 안정성): ⭐ 핵심
@@ -1781,13 +1736,13 @@ V3 (확장):
 
 ---
 
-**문서 버전**: v4.0 (최종 수정)  
+**문서 버전**: v5.0 (최종 수정)  
 **최종 수정일**: 2025-01-14  
 **작성자**: RE-FIT 백엔드 팀  
 **프로젝트**: RE-FIT - 현직자-구직자 매칭 플랫폼
 
 ## 📝 수정 이력
-- v5.0 (2025-01-15): Java 21, Spring boot 4.x 변경 / 내용 간략화
+- v5.0 (2025-01-15): Java 21, Spring boot 4.x 변경 / 내용 간략화 / mongoDB 미사용 확정
 - v4.0 (2025-01-14): V2부터 Redis + Kafka 하이브리드 도입, "실측" 표현 제거 및 예상치로 변경
 - v3.0 (2025-01-14): Virtual Threads 중심 재구성, 비동기 처리 3-way 비교 추가
 - v2.0: 프로젝트명 YOUTIL → RE-FIT 변경
