@@ -1,207 +1,175 @@
 # 피드백용
 - [NOTION](https://www.notion.so/2-2e24457255fc80c68684fe584d9e8b72?source=copy_link)
 
-# 시스템 사양
-| 모듈 | 세부 기능 | 단계 | 추천 모델 / 기술 스택 | 인프라 | 선정 사유 (Why?) |
-| --- | --- | --- | --- | --- | --- |
-| **Doc AI (이력서)** | 이력서 판별 (Text Classifier) | v1 | **KcBERT (Fine-tuned)** | RunPod | **[비용/속도]** LLM 없이 로컬에서 빠르게 이력서/비이력서 분류 가능 |
-| **Doc AI (이력서)** | 텍스트/필드 추출 (Extraction) | v1 | **Gemini 2.5 Flash** | API | **[가성비]** JSON 포맷팅 정확도 우수, 매우 저렴함 |
-| **Doc AI (이력서)** | 시각 PII 마스킹 (Privacy) | v2 | **Florence-2 (Microsoft)** | RunPod | **[속도]** 무거운 객체 탐지 모델 대신 가벼운 VLM으로 좌표 추출 |
-| **Doc AI (이력서)** | OCR (문자 인식) | v2 | **Upstage API / PaddleOCR** | API / RunPod | **[성능]** 한국어/필기체 인식률 고려. 비용 문제 시 PaddleOCR(구축형) 사용 |
-| **Agent (채팅/RAG)** | 대화 제어 | v2 | **LangGraph + Gemini 2.5 Flash** | API | **[논리]** 복잡한 분기 처리에 Gemini 2.5의 추론 능력 활용 |
-| **Agent (채팅/RAG)** | 텍스트 마스킹 | v2 | **Microsoft Presidio** | RunPod | **[성능]** 개인정보(이름, 번호)를 규칙+NER 모델로 탐지하여 자동 비식별화 |
-| **Agent (채팅/RAG)** | AI 멘토 페르소나 | v3 | **Llama 3.1 8B (LoRA Fine-tuning)** | RunPod | **[자체 모델]** 현직자 말투 모사를 위한 커스텀 튜닝 (VRAM 24GB 최적) |
-| **Reco (매칭)** | 임베딩 (벡터화) | v1 | **BAAI/bge-m3** | RunPod | 다국어/한국어 성능 우수. 이력서와 질의의 의미적 매칭에 탁월함 |
-| **Reco (매칭)** | 재순위화 (Re-ranking) | v1 | **bge-reranker-v2-m3** | RunPod | **[품질]** 코사인 유사도로 추린 상위 50개를 정밀 비교하여 순위를 뒤바꿈 |
-| **Repo (리포트)** | 공고 크롤링 | v1 | **Playwright** | RunPod | **[안정성]** 동적 웹페이지 데이터 수집에 필수 |
-| **Repo (리포트)** | 리포트 작성 (Generation) | v2 | **Gemini 2.5 Flash** | API | **[통일성]** Doc AI와 동일 모델 사용하여 관리 포인트 단일화 및 가성비 확보 |
+# 1. 기능별 최적화 전략
 
-## 환경 및 조건 
-- 인프라
-    - **GPU:** **RunPod** (NVIDIA A40/L4) - v2 이미지 처리, v3 학습/추론 시On-demand 활용
-    - **API:** **Google Gemini 2.5 Flash** - v1, v2 전반의 메인 엔진으로 활용하여 비용/속도 최적화
-- 전략: 기능별 단계(version)에 따라 API(SaaS)와 자체 호스팅(RunPod)을 유연하게 오가며 효율성 극대화
+### 1.1 최적화 목표
 
-<h1>기능별 최적화 전략</h1>
-<h2>1. Doc AI</h2>
-<ul>
-<li>텍스트 PDF
-<ul>
-<li>텍스트 추출 → <strong>이력서 분류(KcBERT)</strong> → (이력서일 때만) Presidio 마스킹 → LLM 필드추출</li>
-</ul>
-</li>
-<li>이미지 PDF
-<ul>
-<li>PDF→IMG → <strong>VLM 마스킹(Florence-2)</strong> → OCR → 분류 → LLM 추출</li>
-<li>VLM 시각 마스킹은 OCR 전에 반드시 필요. 페이지 병렬화 / 캐싱 / OCR 최적화가 메인</li>
-</ul>
-</li>
-</ul>
-<h3>1.1 핵심 과제</h3>
-<p>사용자 이탈을 막기 위한 <strong>처리 속도(Latency)</strong> 단축</p>
-<h3>1.2 기존 성능 지표</h3>
-<ul>
-<li>평균 처리 시간
-<ul>
-<li>텍스트 PDF 경로평균: 3s = 텍스트추출 0.4s + (옵션)Presidio 0.3s + 분류 0.1s + LLM 2.2s</li>
-<li>이미지 PDF 경로평균: 18s = pdf2img 0.8s + VLM 4.5s + OCR 9.0s + 분류 0.1s + LLM 3.6s</li>
-</ul>
-</li>
-<li>처리량: 분당 20건 (CPU 부하 심각)</li>
-</ul>
+- **Latency 단축:** 사용자 이탈을 방지하기 위해 핵심 기능(채팅, 추천)의 응답 속도를 즉시 수준으로 개선.
+- **비용 구조 개선 (Cost Optimization):** 초기 단계의 API 종량제 모델에서, 트래픽 증가에 따라 자체 호스팅 모델로 전환하여 한계 비용 절감.
+- **확장성 확보:** 동시 접속자 증가 시에도 선형적인 성능 저하를 막기 위한 비동기 및 배치 처리 도입.
 
-### 1.3 성능 측정 및 검증 지표
+### 1.2 인프라 하이브리드 전략 (API vs On-Premise)
 
-- **v1 처리 속도:** < 2초 (업로드 ~ 추출 완료)
-- **분류 정확도:** > 98% (비이력서 차단율)
-- **OCR 정확도 (Resume OCR Benchmark)**
-    - CER(문자 오류율): 텍스트/스캔 ≤ 1.5%, 저화질 ≤ 3~5%
-    - 핵심 토큰 정확일치율: 이메일/전화번호 ≥ 99%, 날짜/기간 ≥ 97%
-- **OCR 지연 (Latency)**
-    - Page P95 ≤ 0.8s (GPU 기준), 문서 2페이지 기준 P95 ≤ 1.6s
-- **OCR 안정성 (Reliability)**
-    - OCR fail rate ≤ 0.5%
-    - confidence 기반 품질 게이트: 평균 confidence < 0.85 시 재시도/엔진 fallback 수행
+서비스 성장 단계에 맞춰 유연한 인프라 전략을 채택한다.
 
-</ul>
-<h3>1.4 병목 요소 분석</h3>
-<ul>
-<li>Presidio(규칙+NER 엔진)에서 <strong>긴 문서 NER 비용</strong>이 커지며 CPU 점유가 상승</li>
-<li>이미지 처리 구간(VLM, OCR)의 절대적인 연산 시간 과다</li>
-</ul>
-<h3>1.5 최적화 방안</h3>
-<ul>
-<li><strong>v1 (Text Only):</strong>
-<ul>
-<li><strong>Early Exit(텍스트 PDF):</strong> <code>KcBERT</code>(RunPod CPU/GPU)로 비이력서를 0.5초 내 차단하여 API 비용 절감</li>
-<li><strong>API 가속:</strong> <code>Gemini 2.5 Flash</code>의 빠른 추론 속도를 활용해 텍스트 파싱 및 필드 추출 즉시 완료</li>
-</ul>
-</li>
-<li><strong>v2 (Image/Scan):</strong>
-<ul>
-<li><strong>VLM 최적화:</strong> <code>Florence-2</code>를 RunPod GPU에 올려 좌표(Bbox)만 빠르게 따고, 블러링은 CPU(OpenCV)로 처리하여 GPU 점유 시간 단축</li>
-</ul>
-</li>
-</ul>
-<h3>1.6 (예상) 기대 성능 지표</h3>
-<ul>
-<li>평균 처리 시간
-<ul>
-<li>텍스트 PDF : 3초 → <strong>1.8초</strong> (약 60% 개선)</li>
-<li>이미지 PDF : 18초 <strong>→ 10초</strong> (약 55% 개선)</li>
-</ul>
-</li>
-</ul>
-<h2>2. Agent (실시간 채팅 &amp; RAG)</h2>
-<h3>2.1 핵심 과제</h3>
-<p>실시간 대화의 응답성(TTFT, Time To First Token) 및 논리 확보</p>
-<h3>2.2 기존 성능 지표</h3>
-<ul>
-<li>첫 토큰 응답(TTFT): 1.8초 (체감상 답답함)</li>
-<li>토큰 생성 속도: 초당 25토큰 (Llama 3.1 8B 기준)</li>
-</ul>
-<h3>2.3 성능 측정 및 검증 지표</h3>
-<ul>
-<li><strong>v3 응답 속도 (TTFT):</strong> &lt; 0.5초 (RunPod vLLM 가속 시)</li>
-<li><strong>페르소나 일치도:</strong> 사용자 블라인드 테스트 4.0/5.0 이상</li>
-</ul>
-<h3>2.4 병목 요소 분석</h3>
-<ul>
-<li>메모리 대역폭 한계: 긴 대화(History)가 누적될수록 Attention 연산량이 제곱으로 증가</li>
-<li>모델 로딩 지연: 매 요청마다 모델 가중치를 로드하거나 컨텍스트를 재계산함</li>
-</ul>
-<h3>2.5 최적화 방안</h3>
-<ul>
-<li><strong>하이브리드 라우팅 (Hybrid Routing):</strong>
-<ul>
-<li>모든 대화를 비싼 자체 모델(GPU)에 태우지 않음</li>
-<li>가벼운 <strong>Gemini 2.5 API</strong>가 먼저 의도를 판단(Router)하여, 단순 추천이나 코칭은 API가 처리하고, <strong>'전문 답변'이 필요한 순간에만 RunPod의 Llama 3.1 모델을 호출</strong>하여 GPU 비용 절감</li>
-</ul>
-</li>
-<li><strong>v2 (API 최적화)</strong>
-<ul>
-<li>LangGraph 상태 관리를 통해 불필요한 턴(Turn)을 줄이고, 슬롯 필링 시 한 번에 여러 정보를 묻도록 프롬프트 최적화</li>
-</ul>
-</li>
-<li><strong>v3 (자체 모델 최적화)</strong>
-<ul>
-<li><strong>vLLM (PagedAttention):</strong> RunPod에 떠 있는 Llama 모델이 여러 유저의 질문을 동시에 처리할 때 메모리 병목 없이 초고속 답변(TTFT &lt; 0.4s) 생성</li>
-<li><strong>LoRA:</strong> 24GB VRAM 한 장에 모델을 올리기 위해 전체 파라미터가 아닌 핵심 가중치만 학습/추론</li>
-</ul>
-</li>
-</ul>
-<h3>2.6 (예상) 기대 성능 지표</h3>
-<ul>
-<li>첫 토큰 응답(TTFT): 1.8초 → 0.4초 (즉각 반응)</li>
-<li>처리량(TPS): 동시 접속자 50명 기준 초당 25 → 80 토큰으로 향상</li>
-</ul>
-<h2>3. Reco (매칭 &amp; 추천)</h2>
-<h3>3.1 핵심 과제</h3>
-<ul>
-<li>대규모 데이터 검색 시 <strong>정확도</strong> 유지하며 속도 확보</li>
-</ul>
-<h3>3.2 기존 성능 지표</h3>
-<ul>
-<li>검색 지연 시간: 1.2초 (Re-ranking 단계에서 0.9초 소요)</li>
-</ul>
-<h3>3.3 성능 측정 및 검증 지표</h3>
-<ul>
-<li><strong>Top-5 정확도:</strong> 사용자가 클릭한 멘토가 상위 5위 내 존재 비율</li>
-</ul>
-<h3>3.4 병목 요소 분석</h3>
-<ul>
-<li>Cross-Encoder의 느린 속도: 정확도는 높으나 <code>(Query, Document)</code> 쌍을 개별 연산해야 하므로 O(N)의 비용이 발생하여 검색 속도 저하</li>
-<li>Vector DB I/O: 메타데이터 필터링 없이 전체 벡터 스캔 시 지연 발생.</li>
-</ul>
-<h3>3.5 최적화 방안</h3>
-<ul>
-<li><strong>Hybrid Search:</strong> 벡터(의미) + 키워드(SQL 필터)를 결합하여 엉뚱한 결과 배제</li>
-<li><strong>Re-ranking 가속:</strong> <code>Cross-Encoder</code> 연산이 무겁기 때문에, 1차 검색에서 50개만 추린 후 재순위화 적용 (정확도 ↑, 연산량 ↓)</li>
-<li>비동기(Async) 처리: 추천 결과 계산을 미리 백그라운드에서 수행(Pre-computation). 회원 정보 수정시 수행.</li>
-</ul>
-<h3><strong>3.6 (예상) 기대 성능 지표</strong></h3>
-<ul>
-<li>검색 지연 시간: 1.2초 → <strong>0.3초 (4배 빨라짐)</strong></li>
-<li>QPS: 10 → <strong>50 QPS</strong> (사용자가 몰려도 버벅이지 않음. 멘토 10만 명 기준, ANN Top-50 + rerank Top-20, Redis 캐시 히트 60% 가정)</li>
-</ul>
-<h2>4. Repo (리포트 생성)</h2>
-<h3><strong>4.1 핵심 과제</strong></h3>
-<ul>
-<li>긴 문맥(Long Context) 처리에 따른 <strong>비용 및 시간 효율화</strong></li>
-</ul>
-<h3><strong>4.2 기존 성능 지표</strong></h3>
-<ul>
-<li>리포트 생성 시간: <strong>25초</strong> (사용자가 기다리기 힘든 시간)</li>
-</ul>
-<h3>4.3 성능 측정 및 검증 지표</h3>
-<ul>
-<li><strong>성공률:</strong> 크롤링 및 리포트 생성 완료 비율 &gt; 95%</li>
-</ul>
-<h3><strong>4.4 병목 요소 분석</strong></h3>
-<ul>
-<li><strong>프롬프트 중복 연산:</strong> 동일한 채용공고(Job Description) 내용을 매번 새로 토크나이징하고 연산함.</li>
-<li><strong>직렬 처리:</strong> 크롤링 → 분석 → 작성이 순차적으로 진행됨.</li>
-</ul>
-<h3><strong>4.5 최적화 방안</strong></h3>
-<ul>
-<li><strong>프롬프트 캐싱 (Context Caching):</strong> 자주 쓰이는 '채용공고'나 '시스템 프롬프트'를 캐싱하여 Input 토큰 비용 50% 절감 (Gemini 기능 활용)</li>
-<li><strong>배치(Batch) 처리 / Async Processing:</strong> <code>Playwright</code> 크롤링과 리포트 생성은 시간이 걸리므로 백그라운드 큐(Queue)로 처리</li>
-</ul>
-<h3><strong>4.6 기대 성능 지표</strong></h3>
-<ul>
-<li>체감 대기 시간: 25초 → <strong>0초 (비동기 알림 UX 전환. 사용자 체감 0초(비동기), 백엔드 Job 완료 P50 12s / P95 25s)</strong></li>
-<li>운영 비용: 토큰 최적화 및 캐싱으로 <strong>건당 비용 40% 절감</strong></li>
-</ul>
-<h1>최적화 적용 후 기대 성능 지표</h1>
+- **v1 (MVP):** 개발 속도와 관리 편의성을 위해 SaaS API(Gemini, OpenAI) 중심 운영.
+- **v2 (Scale-up):** 트래픽이 몰리는 핵심 모듈은 자체 호스팅/서빙 최적화로 단계적 전환하여 한계 비용을 낮춘다. 단, 간헐적/배치성 작업(리포트 등)은 API로 자원 낭비를 방지
 
-| **모듈** | **지표 항목** | **기존 (Before)** | **개선 (After)** | **개선율 / 비고** |
-| --- | --- | --- | --- | --- |
-| **Doc AI** | 평균 처리 시간 | 텍스트 PDF: 3초<br>이미지 PDF: 18초 | 텍스트 PDF: **1.8초**<br>이미지 PDF: **10초** | **55~60% 단축** |
-| **Doc AI** | 비이력서 차단 | 8.5초 | **1.5초** | 리소스 낭비 방지 |
-| **Agent** | TTFT (첫 응답) | 1.8초 | **0.4초** | **실시간성 확보** (vLLM 효과) |
-| **Agent** | 처리량 (TPS) | 25 tok/s | **80 tok/s** | 동시 접속 대응력 강화 |
-| **Reco** | 검색 지연 시간 | 1.2초 | **0.3초** | **4배 가속** (2-Stage 적용) |
-| **Repo** | 체감 대기 시간 | 25초 | **0초** | 비동기 UX 전환 |
-| **비용** | API 운영 비용 | 100% | **60%** | 불필요 호출 차단 및 캐싱 효과 |
+### 1.3 기존 추론 성능 지표 (Baseline 정의)
+
+설계 단계에서는 “모델 단독 추론 시간(측정 가능)”과 “파이프라인 E2E(구간 합산으로 추정)”을 분리해 baseline을 정의한다.
+
+**(A) 모델/컴포넌트 단독 지연 (Measured)**
+
+- VLM bbox 추출: 0.20~0.36s/page (Florence-2 / DINO 실험값)
+- Presidio 텍스트 PII: 1.34s/page (실험값)
+- Reco 임베딩 검색: ~21ms (실험값)
+- (확장 시) Reranker: +150~200ms (실험값, MVP 제외 근거)
+
+**(B) E2E 지연은 Latency Budget으로 산정 (Estimated)**
+
+- DocAI(이미지): E2E = render + vlm + mask + llm_vision + io
+- Agent: E2E = routing + llm + (context 관리 오버헤드)
+- Repo: E2E = crawl + summarize + generate (+ caching 여부)
+
+※ 실제 값은 개발 단계에서 구간별 **프로파일링(P50/P95)**으로 확정한다.
+
+---
+
+# 2. 모듈별 성능 병목 분석 및 최적화 방안
+
+## A. Doc AI (이력서 파싱 & PII 마스킹)
+
+### 1) 병목 요소
+
+- **이미지 렌더링/전송 비용**: PDF→이미지 변환 시 해상도가 과도하면 전처리/전송/추론 비용이 증가.
+- **직렬 처리**: (v2 이미지 경로) 렌더링 → 시각 PII 탐지/마스킹 → LLM Vision(=OCR+필드추출) 이 순차로 수행되면 문서 대기 시간이 커짐.
+- **외부 API 지연**: LLM Vision 호출은 네트워크/모델 혼잡도에 따라 지연 편차(P95)가 커질 수 있음.
+
+### 2) 최적화 기법
+
+- **[전처리] 입력 해상도 정규화(Downscale)**
+    - Why: 웹 기반 처리에서 인쇄용 고해상도는 불필요. 모델 입력 상한(예: 긴 변 1024~1280px)에 맞춰 리사이징하여 전송량/연산량 감소.
+- **[파이프라인] 페이지 병렬화(Parallelism)**
+    - Why: 문서가 다페이지일 때 페이지 단위로 병렬 처리하면 E2E 지연(P95)을 줄이기 쉬움.
+- **[모델] 시각 PII bbox 추출**
+    - 기본 모델 : Florence-2 (처리량/속도 우선)
+    - Fallback: Grounding DINO
+    - Why: 큰 모델로 인식까지 하지 않고, 좌표(bbox)만 빠르게 얻어 마스킹 후 LLM Vision으로 넘겨 전체 비용을 절감. 실험에서 모델별 편차가 확인되어, 단일 고정보다 “기본+fallback”이 운영 안정성이 높음
+- **[후처리] 마스킹은 CPU(OpenCV)로 수행**
+    - Why: GPU 점유 시간은 bbox 추출에만 쓰고, 블러/모자이크 등은 CPU로 넘겨 GPU 병목을 완화.
+
+### 3) 기대 성능 근거
+
+- 입력 이미지 해상도를 제한하면 전송/전처리 시간이 감소하고, VLM/LLM Vision의 입력 토큰(이미지 패치) 부담도 줄어 지연이 낮아질 가능성이 큼.
+- Florence-2는 bbox 중심 태스크에서 경량 추론이 가능해 시각 PII 탐지 구간의 병목 완화에 적합.
+- 또한 실험에서 Grounding DINO는 다페이지/템플릿에 따라 탐지 커버리지가 높게 나타나, fallback으로 누락 리스크를 낮추는 운영 전략이 타당함.
+
+---
+
+## B. Agent (실시간 채팅 & RAG)
+
+### 1) 병목 요소
+
+- **TTFT 지연**: 대화 히스토리(컨텍스트)가 길어질수록 attention 비용이 증가하여 첫 응답이 느려질 수 있음.
+- **비용 증가**: 모든 턴을 고비용 모델/API로 처리하면 운영비가 커짐.
+
+### 2) 최적화 기법
+
+- **[서빙] vLLM(PagedAttention) 기반 서빙**
+    - Why: 동시 요청에서 KV 캐시/메모리 관리 효율이 좋아져 처리량 향상 및 TTFT 개선 기대.
+- **[아키텍처] Hybrid Routing**
+    - Why: **Gemini 2.5 Flash(API)** 가 먼저 의도 분류/간단 응답을 처리하고, **전문 답변이 필요한 순간에만 Llama 3.1 8B(RunPod)** 호출하여 비용과 지연을 균형화.
+- **[프롬프트/컨텍스트] 히스토리 요약/트렁케이션**
+    - Why: 중요 정보만 유지하고 불필요한 컨텍스트를 줄여 TTFT 안정화(P95 개선).
+
+### 3) 기대 성능 근거
+
+- vLLM류 서빙은 동시성 환경에서 처리량과 TTFT 개선이 보고됨
+- Hybrid Routing은 비싼 호출 빈도를 구조적으로 줄여 운영비 안정화에 유리.
+
+---
+
+## C. Reco (멘토 추천/매칭)
+
+### 1) 병목 요소
+
+- **후보군 증가에 따른 지연**: 코퍼스가 커질수록 필터링/정렬 비용이 증가할 수 있음.
+- **평가 데이터 부재**: 초기 서비스 특성상 실제 유저 반응(Click Log)이 없어, 모델 교체나 최적화 시 품질 저하 여부를 판단하기 어려움.
+- **(확장 시) Reranker 연산 비용**: 정밀 rerank를 도입하면 (Query, Candidate) 쌍 평가로 지연이 증가할 수 있음.
+
+### 2) 최적화 기법
+
+- **재순위화(Rerank)는** 소규모 코퍼스에서는 정확도 개선 없이 지연만 증가하는 경우가 있어 MVP에선 제외하여 구조를 효율화한다.
+- [기본] 단일 임베딩 검색 (MVP)
+    - 모델: `intfloat/multilingual-e5-large-instruct`
+    - Why: 실험에서 **Recall@5와 Latency 균형이 가장 우수**했고, Reranker는 역효과
+- **[파이프라인] 후보 축소용 필터(직무/스택 등) 선적용**
+    - Why: 후보군 자체를 줄여 검색 지연을 안정화.
+- **[운영] Feature Pre-computation:**
+    - **Why:** 유저 프로필 수정 시점에 임베딩을 미리 계산하여 캐싱(Redis), 조회 시점의 연산 비용을 **Zero**에 가깝게 만듦.
+- **[확장 옵션]**
+    - **[알고리즘] 2-Stage Ranking (Retrieval -> Rerank):**
+        - **Why:** 1단계에서 고속 벡터 검색(Bi-Encoder)으로 Top-50을 추리고, 2단계에서 정밀 Reranker를 적용하여 속도(0.3s)와 정확도를 동시에 충족.
+    - **[파이프라인] 후보 축소용 필터(직무/스택 등) 선적용**
+        - Why: rerank 입력 자체를 줄여 지연과 비용을 동시에 줄임.
+
+### **3) 성능 검증 방법: Silver Ground Truth (준정답) 평가**
+
+- **개요**
+    - 실제 유저 데이터가 부족한 Cold Start 상황에서, 임베딩 파이프라인의 의미적 일관성을 검증하기 위한 회귀 테스트(Regression Test) 설계.
+- 생성방식
+    - 멘토데이터로 잡시커 데이터(구직자) 생성
+        - 이 구직자 프로필에 가장 잘 맞는 멘토는, 변환의 원인이 된 그 멘토 자신이다.
+    - 잡시커에 멘토 아이디를 넣으면 유사도가 너무 높아지는 문제가 있어서, 잡시커로 만들 때는 mentor_id(또는 id 필드)를 삭제
+    - 대신 정답(ground truth)은 다음 방식으로 판정한다.
+        - 멘토 id가 1번인 경우, 잡시커 JSON에는 id 정보가 없지만 전체 mentors.json 배열에서 해당 멘토가 0번 인덱스임을 확인해서 정답 여부를 판단한다.
+        - 즉, 정답 라벨은 `mentor_id`가 아니라 “원본 배열 index(gt_index)”로 관리한다.
+- 정답 판정 규칙
+    - (추천 입력에는 미사용) 각 잡시커 샘플에는 정답 멘토의 원본 배열 위치(gt_index)를 함께 저장한다.
+    - 추천 결과 Top-K가 반환되면,
+        - **Top-K 목록에 `gt_index`가 포함되면 정답(Hit)**
+        - 포함되지 않으면 오답(Miss)
+
+### 4) 기대 성능 근거
+
+- Silver Ground Truth 평가셋을 통해 최적화 과정에서 추천 정확도가 떨어지지 않음을 정량적으로 방어 가능.
+
+---
+
+## D. Repo (리포트 생성)
+
+### 1) 병목 요소
+
+- **중복 연산**: 동일 JD를 여러 번 처리하면 토큰화/추론 비용이 반복 발생.
+- **긴 처리 시간**: 크롤링 + 생성이 직렬이면 사용자가 체감하는 대기가 길어짐.
+
+### 2) 최적화 기법
+
+- **[비용/속도] Context Caching(공통 프롬프트/JD)**
+    - Why: 고정 입력(시스템 프롬프트, 인기 JD)을 캐싱하면 입력 처리 비용 및 지연이 감소.
+- **[UX] 비동기 처리(Job Queue 개념)**
+    - Why: 생성 시간을 물리적으로 크게 줄이기 어려우므로, 요청 즉시 접수 응답 후 완료 시 알림/조회로 UX 전환.
+
+### 3) 기대 성능 근거
+
+- 캐싱은 반복 호출이 많은 입력에서 비용/지연 개선 효과가 크며, 리포트는 비동기 UX가 제품적으로도 자연스러움.
+
+---
+
+## 3. 최적화 전후 기대 성능 비교
+
+본 수치는 문헌/벤치마크 기반 추정치이며, 실제 값은 개발 단계 프로파일링으로 확정한다.
+
+
+모듈 | 지표 | Before | After(목표) | 근거/비고
+-- | -- | -- | -- | --
+DocAI(이미지) | E2E 처리 시간 | 18초 | 8~12초 | 해상도 정규화 + 시각 PII 경량화 + 병렬화
+Agent | TTFT | 1.8초 | 0.4~0.6초 | vLLM + 컨텍스트 축소 + 라우팅
+Agent | 처리량 | 25 tok/s | 60~80 tok/s | 동시성 서빙 최적화
+Reco | 검색 지연 | 1.2초 | 0.05 ~ 0.15초(MVP) / 0.3 ~ 0.5초(확장: rerank 포함) | MVP: e5-large 단일 검색 + 필터 / Scale-up: 2-stage 재검토
+Repo | 체감 대기 | 25초 | 0초(비동기) | UX 전환(동기 대기 제거)
+
 
 
