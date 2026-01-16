@@ -339,7 +339,7 @@ CHECK (user_type IN ('JOB_SEEKER', 'EXPERT'));
   "job_post_url": "https://careers.example.com/job/12345",
   "chat_room_id": 10
 }
-
+```
 
 #### 4.2.6 AI 채팅 메시지 비저장 전략
 
