@@ -13,6 +13,9 @@
 ## 4단계 프론트엔드 개발 표준 및 구조 설계(26.01.15)
 [4단계 수정본](https://alike-mollusk-f99.notion.site/4-2e84457255fc80a18928f31e110d0b8c?pvs=74)
 
+## 5단계 성능최적화(26.01.16)
+[성능최적화-BFF,SEO](https://alike-mollusk-f99.notion.site/5-2ea4457255fc80a79a8fc75f6d06dc73)
+
 ## 목차
 > - [개발 일정](#개발-일정)
 > - [컨벤션 룰](#컨벤션-룰)
