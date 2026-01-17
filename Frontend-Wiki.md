@@ -40,7 +40,8 @@
 <br />
 
 ## 설계
-### Tech Stack - [바로가기]()
+### [1] Tech Stack - ([바로가기](https://github.com/100-hours-a-week/19-team-project-wiki/wiki/%5BFE%5D-Tech-Stack))
+### [1] Flow Chart - ([바로가기](https://github.com/100-hours-a-week/19-team-project-wiki/wiki/%5BFE%5D-Tech-Stack))
 
 <br />
 
