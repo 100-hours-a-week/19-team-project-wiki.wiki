@@ -3,21 +3,12 @@
 ### [서비스 바로가기](여기에_서비스_URL_삽입)
 [Frontend Repository](https://github.com/100-hours-a-week/19-team-project-fe)
 
-## 3단계 기술스펙 (26.01.14)
-[공통 도메인 기술스펙](https://alike-mollusk-f99.notion.site/FE-Technical-Specification-2e64457255fc80ac94e1c855bf43673e)
-<br>
-[Auth](https://alike-mollusk-f99.notion.site/FE-Auth-Technical-Specification-2e74457255fc80de98c8c5548631323d?pvs=73)
-[채팅](https://alike-mollusk-f99.notion.site/FE-Chat-Technical-Specification-2e74457255fc805aa754cdc3957bdb6d?pvs=73)
-[레포트](https://alike-mollusk-f99.notion.site/FE-Report-Technical-Specification-2e74457255fc8041a38dfcb9f3cb3fe5?pvs=73)
+
 
 ## 4단계 프론트엔드 개발 표준 및 구조 설계(26.01.15)
 
 [4단계 수정본](https://alike-mollusk-f99.notion.site/4-2e84457255fc80a18928f31e110d0b8c?pvs=74)
 
-## 5단계 성능최적화(26.01.16)
-### 1. BFF를 v1 -> v2 -> v3로 최적화 방안을 고려 중인데 V2 -> v3 과정이 오버스펙일지 또한 현재 방향이 BFF라고 할 수 있는 것인지 궁금합니다.
-### 2. SEO 최적화를 시도하는 과정에서 키워드 분석(마케팅 영역) 과정까지 포함해볼 생각인데 개발에 집중하는게 좋을지 궁금합니다.
-[성능최적화-BFF,SEO](https://alike-mollusk-f99.notion.site/5-2ea4457255fc80a79a8fc75f6d06dc73)
 
 ## 목차
 > - [개발 일정](#개발-일정)
@@ -41,9 +32,9 @@
 
 ## 설계
 ### [1] Tech Stack - ([바로가기](https://github.com/100-hours-a-week/19-team-project-wiki/wiki/%5BFE%5D-Tech-Stack))
-### [2] Flow Chart - ([바로가기](https://github.com/100-hours-a-week/19-team-project-wiki/wiki/%5BFE%5D-Flow-Chart)
-### [3] Tech Spec - ([바로가기](https://github.com/100-hours-a-week/19-team-project-wiki/wiki/%5BFE%5D-Flow-Chart)
-### [4]  - ([바로가기](https://github.com/100-hours-a-week/19-team-project-wiki/wiki/%5BFE%5D-Flow-Chart)
+### [2] Flow Chart - ([바로가기](https://github.com/100-hours-a-week/19-team-project-wiki/wiki/%5BFE%5D-Flow-Chart))
+### [3] Tech Spec - ([바로가기](https://github.com/100-hours-a-week/19-team-project-wiki/wiki/%5BFE%5D-Flow-Chart))
+### [4] Development Standards & Structural Design - ([바로가기](https://github.com/100-hours-a-week/19-team-project-wiki/wiki/%5BFE%5D-Flow-Chart))
 <br />
 
 ## 컨벤션 룰
