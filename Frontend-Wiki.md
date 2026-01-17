@@ -3,13 +3,6 @@
 ### [서비스 바로가기](여기에_서비스_URL_삽입)
 [Frontend Repository](https://github.com/100-hours-a-week/19-team-project-fe)
 
-
-
-## 4단계 프론트엔드 개발 표준 및 구조 설계(26.01.15)
-
-[4단계 수정본](https://alike-mollusk-f99.notion.site/4-2e84457255fc80a18928f31e110d0b8c?pvs=74)
-
-
 ## 목차
 > - [개발 일정](#개발-일정)
 > - [설계](#설계)
