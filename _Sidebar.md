@@ -1,4 +1,4 @@
-<h1> 📊 Re-Fit </h1>
+<h1> ✨ Re-Fit </h1>
     <ul>
         <li><a href="https://github.com/100-hours-a-week/19-team-project-wiki/wiki"> Home</a> </li>
         <li><a href="https://github.com/100-hours-a-week/19-team-project-wiki/wiki/Vision"> Vision</a> </li>
@@ -26,6 +26,12 @@
     <ul>
         <li><a href="https://github.com/100-hours-a-week/19-team-project-wiki/wiki/Product%E2%80%90Backlog%E2%80%90Template"> Product Plan</a> </li>
         <li><a href="https://github.com/100-hours-a-week/19-team-project-wiki/wiki/Release%E2%80%90Planning%E2%80%90Template"> Development Plan</a> </li>
+    </ul>
+
+<h1> 💬 Logs </h1>
+    <ul>
+        <li><a href="https://github.com/orgs/100-hours-a-week/projects/300/views/1"> Kanban Board</a> </li>
+        <li><a href="https://github.com/100-hours-a-week/19-team-project-wiki/wiki/Review-&-Retrospective"> Review & Retrospective</a> </li>
     </ul>
 
 <h1> 🤝 Rules </h1>
