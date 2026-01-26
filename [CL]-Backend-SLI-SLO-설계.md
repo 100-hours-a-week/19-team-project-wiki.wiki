@@ -380,13 +380,13 @@ Error Budget이 50% 이상이면 배포로 인한 품질 저하를 감당할 수
 
 ### 6.1 수집 주기
 
-메트릭 수집 주기를 너무 짧게 하면 모니터링 시스템 부하가 증가하고, 너무 길게 하면 실시간성이 떨어진다. 실시간성과 부하의 균형을 고려하여 다음을 설정한다.
+CloudWatch 메트릭 수집 주기를 설정한다. CloudWatch는 기본적으로 1분 단위로 메트릭을 집계하며, 실시간성과 비용의 균형을 고려한다.
 
-- **수집 주기**: 10초 단위
-- **집계 주기**: 1분 단위로 시각화
+- **수집 주기**: 1분 단위 (CloudWatch 기본 주기)
+- **집계 주기**: 1분 단위로 CloudWatch에 전송
 - **보관 기간**: 최소 30일 (SLO 평가 기간)
 
-10초 수집 주기는 실시간성과 부하의 균형을 맞추며, 1분 집계 주기는 대시보드 시각화에 적합하다. 30일 보관 기간은 월간 SLO 평가와 트렌드 분석에 필요하다.
+1분 수집 주기는 CloudWatch의 기본 주기이며, 실시간성과 비용의 균형을 맞춘다. 30일 보관 기간은 월간 SLO 평가와 트렌드 분석에 필요하다.
 
 ### 6.2 수집 범위
 
@@ -397,25 +397,24 @@ REST API는 사용자 요청을 직접 처리하므로 SLI 측정이 필요하�
 
 ### 6.3 수집 방법
 
-- **모니터링 시스템**: Prometheus + Grafana
-- **측정 지점**: API Gateway/Load Balancer 레벨 (Caddy Access Log 또는 Spring Boot Actuator)
+- **모니터링 시스템**: AWS CloudWatch
+- **측정 지점**: Spring Boot Actuator 레벨
 - **외부 의존성 측정**: AI 서버, 이메일 발송 서비스 등 외부 호출 시간 포함
 
 **메트릭 수집 방식**:
-- **Spring Boot Actuator + Micrometer**: HTTP 요청 메트릭 자동 수집
-  - 메트릭 이름: `http.server.requests` (태그: `method`, `uri`, `status`)
-  - 백분위수: P50, P95, P99 자동 계산
-  - 예시: `http_server_requests_seconds{method="POST", uri="/api/v1/auth/signup", status="201"}`
-  - 설정: `management.metrics.distribution.percentiles-histogram.http.server.requests=true`
-- **Caddy Access Log**: API Gateway 레벨 로그 파싱 (Logstash/Fluentd)
-  - 로그 형식: `{remote} - {user} [{when}] "{method} {uri} {proto}" {status} {size} {duration}`
-  - Prometheus exporter로 메트릭 변환
+- **Spring Boot Actuator + Micrometer CloudWatch**: HTTP 요청 메트릭 자동 수집 및 CloudWatch 전송
+  - CloudWatch Namespace: `ReFit/Backend`
+  - 메트릭 이름: `HttpServerRequests`
+  - Dimensions: `uri`, `status`, `method`
+  - 예시: `HttpServerRequests{uri="/api/v1/auth/signup", status="2xx", method="POST"}`
+  - 설정: `management.metrics.export.cloudwatch.namespace=ReFit/Backend`
+  - 수집 주기: 1분 단위로 CloudWatch에 전송
 - **외부 서비스 호출 시간**: RestTemplate/WebClient 인터셉터를 통한 측정
-  - 메트릭 이름: `http.client.requests` (태그: `client`, `uri`, `status`)
-  - 예시: `http_client_requests_seconds{client="ai-server", uri="/parse", status="200"}`
-  - Backend API 응답 시간에 자동 포함 (End-to-End 측정)
+  - 메트릭 이름: `HttpClientRequests` (Dimensions: `client`, `uri`, `status`)
+  - 예시: `HttpClientRequests{client="ai-server", uri="/parse", status="200"}`
+  - Backend API 응답 시간에 외부 호출 시간 포함 (End-to-End 측정)
 
-API Gateway/Load Balancer 레벨에서 측정하면 End-to-End 사용자 경험을 반영할 수 있으며, 외부 의존성 시간을 포함하면 실제 사용자 대기 시간을 정확히 측정할 수 있다.
+Spring Boot Actuator 레벨에서 측정하면 애플리케이션 내부 지표를 정확히 수집할 수 있으며, CloudWatch를 통해 AWS 인프라와 통합된 모니터링이 가능하다.
 
 ### 6.4 특수 측정 사항
 
@@ -471,22 +470,22 @@ Backend는 AI 서버, 이메일 발송 서비스, Kakao OAuth API 등 여러 외
 
 ### 7.1 모니터링 대시보드
 
-운영 중인 개발자/엔지니어가 서비스 상태를 한눈에 파악할 수 있도록 필수 대시보드를 구성한다.
+운영 중인 개발자/엔지니어가 서비스 상태를 한눈에 파악할 수 있도록 CloudWatch 대시보드를 구성한다.
 
 1. **전체 서비스 개요**
    - Tier별 가용성 (주간/월간), Error Budget 소진률
-   - 실시간 요청량 (RPS): `sum(rate(http_server_requests_total[1m]))`
+   - 실시간 요청량 (RPS): `SUM(HttpServerRequests)` by `uri`
    - 주요 장애 타임라인 (SLO 위반 이벤트)
 
 2. **Tier 1 APIs 상세**
-   - 각 API별 실시간 지표 (가용성, P95 지연 시간, 오류율)
+   - 각 API별 실시간 지표 (가용성, 오류율)
    - SLO 달성률: 목표 대비 실제 값 비교
-   - 오류 유형별 분류 (4xx vs 5xx): `sum(rate(http_server_requests_total{status=~"4.."}[1m]))`
+   - 오류 유형별 분류 (4xx vs 5xx): `SUM(HttpServerRequests)` where `status=4xx` or `status=5xx`
    - API별 요청량 추이
 
 3. **외부 의존성**
-   - AI 서버 응답 시간, 오류율: `http_client_requests{client="ai-server"}`
-   - 이메일 발송 서비스 성공률: `http_client_requests{client="gmail"}`
+   - AI 서버 응답 시간, 오류율: `HttpClientRequests` where `client=ai-server`
+   - 이메일 발송 서비스 성공률: `HttpClientRequests` where `client=gmail`
    - Redis/Kafka 연결 상태: 커넥션 풀 메트릭
 
 4. **Error Budget**
@@ -525,9 +524,93 @@ Critical 알림은 즉시 대응이 필요한 상황이므로 PagerDuty/SMS를 �
 
 ---
 
-## 8. 문서 유지보수
+## 8. CD 파이프라인 검증 절차
 
-### 8.1 정기 검토
+### 8.1 배포 전 검증
+
+배포 전에 Error Budget과 최근 SLO 달성률을 확인하여 배포 가능 여부를 판단한다.
+
+#### 검증 항목
+
+1. **Error Budget 소진률 확인**
+   - Tier 1 API별 최근 24시간 Error Budget 소진률 계산
+   - 소진률 75% 이상: 배포 중단
+   - 소진률 50% ~ 75%: 경고 후 배포 진행
+   - 소진률 50% 미만: 정상 배포 가능
+
+2. **최근 SLO 달성률 확인**
+   - Tier 1 API별 최근 24시간 가용성 확인
+   - SLO 미달성 API가 있어도 배포는 진행하되 경고 출력
+
+#### 검증 실패 시 동작
+
+- **Error Budget 소진률 75% 이상**: 배포 중단 (워크플로우 실패)
+- **Error Budget 소진률 100% 이상**: 배포 중단 (워크플로우 실패)
+- **CloudWatch 메트릭 미설정**: 메트릭 데이터가 없으면 검증 단계를 건너뛰고 배포 계속 진행
+
+### 8.2 배포 후 검증
+
+배포 직후 2분 대기 후 최근 10분간의 SLI 지표를 확인하여 배포로 인한 품질 저하를 감지한다.
+
+#### 검증 항목
+
+1. **가용성 검증**
+   - Tier 1 API별 최근 10분간 가용성 확인
+   - 목표 가용성의 80% 미만: 심각한 위반 (워크플로우 실패)
+   - 목표 가용성의 90% 미만: 경고
+
+2. **오류율 검증**
+   - Tier 1 API별 최근 10분간 오류율 확인
+   - 목표 오류율의 3배 이상: 심각한 위반 (워크플로우 실패)
+   - 목표 오류율의 2배 이상: 경고
+
+#### 검증 실패 시 동작
+
+- **심각한 SLO 위반**: 워크플로우 실패 (롤백 검토 필요)
+- **SLO 위반 가능성**: 경고만 출력 (모니터링 강화 필요)
+
+### 8.3 검증 기준 (Threshold)
+
+| 검증 시점 | 검증 항목 | 기준 | 동작 |
+|----------|---------|------|------|
+| 배포 전 | Error Budget 소진률 | 75% 이상 | 배포 중단 |
+| 배포 전 | Error Budget 소진률 | 50% ~ 75% | 경고 후 진행 |
+| 배포 전 | Error Budget 소진률 | 50% 미만 | 정상 진행 |
+| 배포 후 | 가용성 | 목표의 80% 미만 | 워크플로우 실패 |
+| 배포 후 | 가용성 | 목표의 90% 미만 | 경고 |
+| 배포 후 | 오류율 | 목표의 3배 이상 | 워크플로우 실패 |
+| 배포 후 | 오류율 | 목표의 2배 이상 | 경고 |
+
+### 8.4 CloudWatch 연동
+
+**필수 설정**:
+- AWS 자격 증명: GitHub Actions에서 `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY` secret 설정
+- IAM 권한: AWS 관리형 정책 `CloudWatchFullAccess` 또는 최소 권한 정책 필요
+  - 최소 권한: `cloudwatch:GetMetricStatistics`, `cloudwatch:ListMetrics`
+- CloudWatch 메트릭: Spring Boot Actuator가 CloudWatch로 메트릭을 전송해야 함
+  - 애플리케이션 실행 시 `cloudwatch:PutMetricData` 권한 필요
+
+**CloudWatch 메트릭 구조**:
+- Namespace: `ReFit/Backend`
+- MetricName: `HttpServerRequests`
+- Dimensions: `uri`, `status`, `method`
+
+**메트릭 조회 방법**:
+- AWS CLI `get-metric-statistics` 명령 사용
+- 최근 24시간 데이터 조회 (배포 전 검증)
+- 최근 10분 데이터 조회 (배포 후 검증)
+
+**IAM 권한 설정**:
+- GitHub Actions용 IAM 사용자/역할에 `CloudWatchFullAccess` 정책 연결
+- 또는 최소 권한 정책 생성 후 연결
+
+**CloudWatch 미설정 시**: 메트릭 데이터가 없으면 검증 단계를 건너뛰고 배포를 계속 진행한다.
+
+---
+
+## 9. 문서 유지보수
+
+### 9.1 정기 검토
 
 - **주간**: Error Budget 소진률 확인
 - **월간**: SLO 달성률 검토 및 목표값 조정
@@ -535,7 +618,7 @@ Critical 알림은 즉시 대응이 필요한 상황이므로 PagerDuty/SMS를 �
 
 정기적인 검토를 통해 SLO 목표값을 운영 데이터 기반으로 조정하고, 정책을 개선한다.
 
-### 8.2 업데이트 트리거
+### 9.2 업데이트 트리거
 
 1. 새로운 핵심 API 추가
 2. 아키텍처 변경 (예: 다중 인스턴스 전환)
