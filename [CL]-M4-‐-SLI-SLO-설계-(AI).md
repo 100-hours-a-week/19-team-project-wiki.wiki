@@ -1188,25 +1188,6 @@ class MetricsSender:
 
 ---
 
-## 부록 A. 변경 이력
-
-| 버전 | 일자 | 작성자 | 변경 내용 |
-|-----|------|--------|----------|
-| 1.0 | 2026-01-26 | Re-Fit AI팀 | 최초 작성 |
-
----
-
-## 부록 B. 참고 자료
-
-- [Prometheus Python Client](https://github.com/prometheus/client_python)
-- [FastAPI Prometheus Instrumentator](https://github.com/trallnag/prometheus-fastapi-instrumentator)
-- [OpenAI API Documentation](https://platform.openai.com/docs/api-reference)
-- [Anthropic Claude API](https://docs.anthropic.com/claude/reference)
-- [Celery Monitoring](https://docs.celeryq.dev/en/stable/userguide/monitoring.html)
-- [Google SRE Book - SLI/SLO](https://sre.google/sre-book/service-level-objectives/)
-
----
-
 ## 부록 A: AI 도메인별 상세 가이드
 
 ### Doc AI (문서 분석)
