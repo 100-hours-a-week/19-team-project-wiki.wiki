@@ -179,7 +179,7 @@
 
 ```mermaid
 flowchart TD
-    A[운영자 - GitHub Actions 수동 실행] --> B{mode 선택}
+    A[GitHub Actions 수동 실행] --> B{mode 선택}
 
     B -->|list| C[백업 목록 조회]
     C --> D[백업 ID 후보 확인]
@@ -232,7 +232,7 @@ flowchart TD
 
 ### 2. 최신 백업 리스트 조회 워크플로우 실행 (list 모드)
 
-<img width="1000" height="500" alt="스크린샷 2026-01-27 20 13 11" src="https://github.com/user-attachments/assets/09e8a8bd-a0f1-4dcd-8b00-d06e7c353a61" />
+<img width="1000" height="470" alt="스크린샷 2026-01-27 20 13 11" src="https://github.com/user-attachments/assets/09e8a8bd-a0f1-4dcd-8b00-d06e7c353a61" />
 
 <br><br>
 
@@ -250,13 +250,13 @@ flowchart TD
 
 ### 4. 수동 롤백 워크플로우 실행 (restore 모드)
 
-<img width="1000" height="544" alt="스크린샷 2026-01-27 20 17 57" src="https://github.com/user-attachments/assets/a5591ebe-90a5-4e9c-8d6b-d3d30891eed2" />
+<img width="1000" height="500" alt="스크린샷 2026-01-27 20 17 57" src="https://github.com/user-attachments/assets/a5591ebe-90a5-4e9c-8d6b-d3d30891eed2" />
 
 <br><br>
 
 ### 5. 디스코드 롤백 작업 상태(완료/실패) 확인
 
-<img width="1000" height="650" alt="스크린샷 2026-01-27 20 49 42" src="https://github.com/user-attachments/assets/c7a87565-590c-418c-9644-72668352c81f" />
+<img width="1000" height="600" alt="스크린샷 2026-01-27 20 49 42" src="https://github.com/user-attachments/assets/c7a87565-590c-418c-9644-72668352c81f" />
 
 
 
