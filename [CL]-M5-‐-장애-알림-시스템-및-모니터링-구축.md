@@ -168,6 +168,7 @@ Frontend·AI는 프레임워크 특성상 동일 수준의 애플리케이션 �
 <img width="1200" height="500" alt="스크린샷 2026-01-28 19 54 38" src="https://github.com/user-attachments/assets/3aac076f-ad5a-4cc7-83bd-b8f19a184e4a" />
 
 <br>
+
 <img width="1200" height="500" alt="스크린샷 2026-01-28 19 55 21" src="https://github.com/user-attachments/assets/4dac214d-d5bb-46c8-bed3-25160681434c" />
 
 ---
