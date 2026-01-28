@@ -161,15 +161,15 @@ Frontend·AI는 프레임워크 특성상 동일 수준의 애플리케이션 �
 ### 3.7 서비스별 상태 대시보드
 위에서 정의한 지표들은 CloudWatch 대시보드에서 **서비스 단위로 상태를 파악**할 수 있도록 구성했습니다.
 
-<img width="1200" height="400" alt="스크린샷 2026-01-28 19 55 06" src="https://github.com/user-attachments/assets/7545f141-a439-4ee5-8f84-34a43039a440" />
+<img width="1200" height="300" alt="스크린샷 2026-01-28 19 55 06" src="https://github.com/user-attachments/assets/7545f141-a439-4ee5-8f84-34a43039a440" />
 
 <br>
 
-<img width="1200" height="400" alt="스크린샷 2026-01-28 19 54 38" src="https://github.com/user-attachments/assets/3aac076f-ad5a-4cc7-83bd-b8f19a184e4a" />
+<img width="1200" height="300" alt="스크린샷 2026-01-28 19 54 38" src="https://github.com/user-attachments/assets/3aac076f-ad5a-4cc7-83bd-b8f19a184e4a" />
 
 <br>
 
-<img width="1200" height="400" alt="스크린샷 2026-01-28 19 55 21" src="https://github.com/user-attachments/assets/4dac214d-d5bb-46c8-bed3-25160681434c" />
+<img width="1200" height="300" alt="스크린샷 2026-01-28 19 55 21" src="https://github.com/user-attachments/assets/4dac214d-d5bb-46c8-bed3-25160681434c" />
 
 ---
 
