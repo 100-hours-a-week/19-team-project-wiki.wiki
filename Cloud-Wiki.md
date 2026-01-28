@@ -61,4 +61,4 @@ Kubernetes 클러스터에서의 자동 배포 및 GitOps 기반 운영
 <br>
 
 ## [수동 롤백 프로세스 정립](https://github.com/100-hours-a-week/19-team-project-wiki/wiki/%5BCL%5D-M5-%E2%80%90-%EC%88%98%EB%8F%99-%EB%A1%A4%EB%B0%B1-%ED%94%84%EB%A1%9C%EC%84%B8%EC%8A%A4-%EC%A0%95%EB%A6%BD)
-수동 롤백 절차와 체크리스트 표준화
+GitHub Actions 기반 EC2 수동 롤백 프로세스 정립
