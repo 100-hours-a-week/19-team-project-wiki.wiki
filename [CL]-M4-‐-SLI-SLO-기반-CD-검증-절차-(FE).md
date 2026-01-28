@@ -417,7 +417,7 @@ CloudWatch 대시보드를 구성하여 실시간 메트릭 모니터링 및 SLO
 
 ## 테스트 가이드
 
-프론트엔드 SLO 검증 시스템을 실제 트래픽 없이 테스트하는 방법은 [SLO-testing-guide.md](./SLO-testing-guide.md)를 참조하세요.
+프론트엔드 SLO 검증 시스템을 실제 트래픽 없이 테스트하는 방법은 [SLO-testing-guide.md](https://github.com/100-hours-a-week/19-team-project-wiki/wiki/SLO-testing-guide(FE))를 참조하세요.
 
 **테스트 방법**:
 1. **테스트 API로 가상 메트릭 생성**: 가장 빠르고 간단
@@ -432,9 +432,7 @@ CloudWatch 대시보드를 구성하여 실시간 메트릭 모니터링 및 SLO
 ---
 
 ## 참고 자료
-
-- [SLI/SLO 정의서](./SLI-SLO.md)
-- [SLO 테스트 가이드](./SLO-testing-guide.md)
+- [SLO 테스트 가이드](https://github.com/100-hours-a-week/19-team-project-wiki/wiki/SLO-testing-guide(FE))
 - [CloudWatch 메트릭 문서](https://docs.aws.amazon.com/cloudwatch/latest/monitoring/working_with_metrics.html)
 - [Core Web Vitals 가이드](https://web.dev/vitals/)
 - [web-vitals 라이브러리](https://github.com/GoogleChrome/web-vitals)
