@@ -64,7 +64,7 @@ flowchart LR
 - **서비스 가용성에 직접적인 영향이 있는 지표를 우선**합니다.
 - **장애의 조기 징후를 포착할 수 있는 지표**(메모리 압박, 재시작 증가, 5xx 급증 등)를 포함합니다.
 - 알림이 발생했을 때 **즉시 어떤 액션을 취할지 연결할 수 있는 정도로만** 지표를 유지합니다.
-  - 즉, “무엇을 얼마나 보는가”보다 **“이 수치를 보고 어떤 장애를 얼마나 빨리 찾을 수 있는가”**를 기준으로 지표를 선정했습니다.
+  - 즉, “무엇을 얼마나 보는가”보다 “이 수치를 보고 어떤 장애를 얼마나 빨리 찾을 수 있는가”를 기준으로 지표를 선정했습니다.
 
 ### 3.2 서비스 상태 지표 (PM2 / 헬스체크)
 다음 지표들은 Backend·Frontend·AI **세 서비스 모두에 공통으로 적용**되며, “살아있는지/죽었는지”를 가장 빠르게 알려주는 역할을 합니다.  
@@ -191,6 +191,31 @@ Frontend·AI는 프레임워크 특성상 동일 수준의 애플리케이션 �
 - 트래픽 폭주/공격 의심
   - 조건 예시: `backend_net_bytes_in` 및 패킷 수가 평상시 대비 비정상적으로 급증
   - 액션: 로그인/인증/검색 등의 엔드포인트 로그 확인, 필요 시 방화벽/WAF 룰 검토
+
+### 4.3 인프라 / JVM Heap 알람
+- EC2 CPU 사용률
+  - 지표: `AWS/EC2` – `CPUUtilization`
+  - 알람:
+    - `ec2-cpu-high-warning`: 평균 80% 이상 (10분, 2회 평가)
+    - `ec2-cpu-high-critical`: 평균 90% 이상 (5분, 1회 평가)
+
+- EC2 CPU 크레딧 잔액 (t4g)
+  - 지표: `AWS/EC2` – `CPUCreditBalance`
+  - 알람:
+    - `ec2-cpu-credit-low-warning`: 최소 50 미만
+    - `ec2-cpu-credit-low-critical`: 최소 10 미만, `TreatMissingData=breaching`
+
+- 디스크 사용률
+  - 지표: `CWAgent` – `disk_used_percent`
+  - 알람:
+    - `ec2-disk-usage-high-warning`: 평균 85% 이상
+    - `ec2-disk-usage-high-critical`: 평균 95% 이상, `TreatMissingData=breaching`
+
+- Backend JVM Heap 사용률
+  - 지표: `ReFit/Infrastructure` – `backend_jvm_heap_usage_percent`
+  - 알람:
+    - `backend-jvm-heap-usage-high-warning`: 평균 85% 이상 (10분)
+    - `backend-jvm-heap-usage-high-critical`: 평균 95% 이상 (5분, `TreatMissingData=breaching`)
 
 배포/롤백 알림은 GitHub Actions 워크플로우(`cd.yml`, `rollback.yml`)에서 Discord Webhook으로 직접 전송합니다.
 
