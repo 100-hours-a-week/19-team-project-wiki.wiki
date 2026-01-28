@@ -417,7 +417,7 @@ CloudWatch 대시보드를 구성하여 실시간 메트릭 모니터링 및 SLO
 
 ## 테스트 가이드
 
-프론트엔드 SLO 검증 시스템을 실제 트래픽 없이 테스트하는 방법은 [SLO-testing-guide.md](https://github.com/100-hours-a-week/19-team-project-wiki/wiki/SLO-testing-guide(FE))를 참조하세요.
+프론트엔드 SLO 검증 시스템을 실제 트래픽 없이 테스트하는 방법은 [SLO-testing-guide(FE)](https://github.com/100-hours-a-week/19-team-project-wiki/wiki/SLO-testing-guide(FE))를 참조하세요.
 
 **테스트 방법**:
 1. **테스트 API로 가상 메트릭 생성**: 가장 빠르고 간단
