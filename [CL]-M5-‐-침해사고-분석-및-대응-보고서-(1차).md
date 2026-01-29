@@ -116,7 +116,7 @@ Google SMTP 서비스의 Rate Limit으로 인해 실제 발송은 366건으로 �
 
 > Cloudwatch - backend-high-restart-count 알람 그래프
 
-<img width="1000" height="400" alt="스크린샷 2026-01-29 13 29 43" src="https://github.com/user-attachments/assets/506ae505-d8c1-42ba-bdea-a50b59c4d1cd" />
+<img width="1000" height="450" alt="스크린샷 2026-01-29 13 29 43" src="https://github.com/user-attachments/assets/506ae505-d8c1-42ba-bdea-a50b59c4d1cd" />
 
 <br><br>
 
@@ -128,7 +128,7 @@ Google SMTP 서비스의 Rate Limit으로 인해 실제 발송은 366건으로 �
 
 > Cloudwatch - backend-db-connection-timeout 알람 그래프
 
-<img width="1000" height="400" alt="스크린샷 2026-01-29 13 28 55" src="https://github.com/user-attachments/assets/918bd4f9-4462-4fbe-af1c-883cd8168fd2" />
+<img width="1000" height="450" alt="스크린샷 2026-01-29 13 28 55" src="https://github.com/user-attachments/assets/918bd4f9-4462-4fbe-af1c-883cd8168fd2" />
 
 <br><br>
 
@@ -138,7 +138,9 @@ Google SMTP 서비스의 Rate Limit으로 인해 실제 발송은 366건으로 �
 
 백엔드 API 응답 지연으로 인한 타임아웃이 주요 원인으로 보이며, SSR(Server-Side Rendering) 실패로 인한 크래시 가능성도 있습니다. 백엔드의 불안정이 프론트엔드로 연쇄적으로 영향을 미친 것으로 판단됩니다.
 
-<!-- [스크린샷 10] frontend-high-restart-count 알람 그래프 -->
+> Cloudwatch - frontend-high-restart-count 알람 그래프
+
+<img width="1000" height="450" alt="스크린샷 2026-01-29 13 28 29" src="https://github.com/user-attachments/assets/4279d055-7646-4c7f-9ca0-30c80b1b72c6" />
 
 ### 2.3 CloudWatch 로그·메트릭 분석 및 데이터 한계
 
