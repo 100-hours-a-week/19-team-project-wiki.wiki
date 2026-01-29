@@ -42,7 +42,7 @@
 다행히 Spring Data JPA의 Prepared Statement로 인해 실제 SQL Injection은 실패하였으나, 페이로드가 문자열로 DB에 저장되었습니다. 
 해당 레코드는 이후 수동으로 확인하여 삭제 조치를 진행하였습니다.
 
-<img width="1100" height="68" alt="injection_attck" src="https://github.com/user-attachments/assets/73324ca8-1e3d-43c8-a148-15c0c99f8559" />
+<img width="1000" height="50" alt="injection_attck" src="https://github.com/user-attachments/assets/73324ca8-1e3d-43c8-a148-15c0c99f8559" />
 
 <br>
 
