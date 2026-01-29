@@ -100,7 +100,11 @@ Google SMTP 서비스의 Rate Limit으로 인해 실제 발송은 366건으로 �
 | `backend-high-restart-count` | 경보 상태 | 2026-01-28<br>23:25:02 | `backend_restart_count > 3`<br>(5분 내) |
 | `ec2-disk-usage-high-critical` | 경보 상태 | 2026-01-28<br>20:34:08 | `disk_used_percent >= 95`<br>(5분 내) |
 
-<!-- [스크린샷 7] CloudWatch 경보 목록 (4개 경보 상태) -->
+> Cloudwatch 경보 알림 화면
+
+<img width="1000" height="200" alt="스크린샷 2026-01-29 13 11 37" src="https://github.com/user-attachments/assets/0e2c8f7b-4e68-4dd2-a1cd-b3d9af1079f8" />
+
+<br>
 
 ### 2.2 경보별 상세 분석
 
