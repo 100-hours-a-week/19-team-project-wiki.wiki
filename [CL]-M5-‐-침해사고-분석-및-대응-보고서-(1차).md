@@ -70,8 +70,8 @@ Google SMTP 서비스의 Rate Limit으로 인해 실제 발송은 366건으로 �
 > 초기 응답 시간: 3,762ms → 30,000ms 이상 증가
 
 <p>
-  <img align="center" width="450" height="450" alt="2026-01-28_9 58 40" src="https://github.com/user-attachments/assets/3ceb69e2-a41e-426b-bd33-e3deac864164" />
-  <img align="center" width="450" height="450" alt="2026-01-28_9 59 06" src="https://github.com/user-attachments/assets/da9e4ae5-f73f-4cc6-ad74-bbc324548ec8" />
+  <img align="center" width="430" height="450" alt="2026-01-28_9 58 40" src="https://github.com/user-attachments/assets/3ceb69e2-a41e-426b-bd33-e3deac864164" />
+  <img align="center" width="430" height="450" alt="2026-01-28_9 59 06" src="https://github.com/user-attachments/assets/da9e4ae5-f73f-4cc6-ad74-bbc324548ec8" />
 </p>
 
 <br><br>
