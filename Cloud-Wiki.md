@@ -67,3 +67,6 @@ GitHub Actions 기반 EC2 수동 롤백 프로세스 정립
 
 ## [장애 알림 시스템 및 모니터링 구축](https://github.com/100-hours-a-week/19-team-project-wiki/wiki/%5BCL%5D-M5-%E2%80%90-%EC%9E%A5%EC%95%A0-%EC%95%8C%EB%A6%BC-%EC%8B%9C%EC%8A%A4%ED%85%9C-%EB%B0%8F-%EB%AA%A8%EB%8B%88%ED%84%B0%EB%A7%81-%EA%B5%AC%EC%B6%95)
 서비스 메트릭·로그를 기반으로 실시간 상태 모니터링 및 장애 발생 시 알림을 통한 즉각 대응 체계 구축
+
+## [서비스 로그 중앙 관리 - CloudWatch](https://github.com/100-hours-a-week/19-team-project-wiki/wiki/%5BCL%5D-M5-%E2%80%90-CloudWatch%EB%A5%BC-%EC%82%AC%EC%9A%A9%ED%95%98%EC%97%AC-%EC%84%9C%EB%B2%84-%EB%A1%9C%EA%B7%B8-%ED%99%95%EC%9D%B8%ED%95%98%EA%B8%B0)
+FE, BE, AI의 서비스 로그를 CloudWatch에서 중앙 관리 가능
