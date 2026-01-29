@@ -142,6 +142,8 @@ Google SMTP 서비스의 Rate Limit으로 인해 실제 발송은 366건으로 �
 
 <img width="1000" height="450" alt="스크린샷 2026-01-29 13 28 29" src="https://github.com/user-attachments/assets/4279d055-7646-4c7f-9ca0-30c80b1b72c6" />
 
+<br><br>
+
 ### 2.3 CloudWatch 로그·메트릭 분석 및 데이터 한계
 
 #### 2.3.1 현재 수집 중인 CloudWatch 데이터
