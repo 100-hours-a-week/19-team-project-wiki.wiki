@@ -55,8 +55,8 @@ Google SMTP 서비스의 Rate Limit으로 인해 실제 발송은 366건으로 �
 > 21:32 ~ 21:38 - 약 6천개의 메시지 전송
 
 <p>
-  <img align="center" width="550" height="270" alt="image3" src="https://github.com/user-attachments/assets/b8cc3a1e-8785-4d65-ab8b-bc10512124a9" />
-  <img align="center" width="550" height="270" alt="image4" src="https://github.com/user-attachments/assets/d3617eb5-ad8c-4957-a8d0-cd027f7e63eb" />
+  <img align="center" width="450" height="270" alt="image3" src="https://github.com/user-attachments/assets/b8cc3a1e-8785-4d65-ab8b-bc10512124a9" />
+  <img align="center" width="450" height="270" alt="image4" src="https://github.com/user-attachments/assets/d3617eb5-ad8c-4957-a8d0-cd027f7e63eb" />
 </p>
 
 
@@ -70,8 +70,8 @@ Google SMTP 서비스의 Rate Limit으로 인해 실제 발송은 366건으로 �
 > 초기 응답 시간: 3,762ms → 30,000ms 이상 증가
 
 <p>
-  <img align="center" width="430" height="450" alt="2026-01-28_9 58 40" src="https://github.com/user-attachments/assets/3ceb69e2-a41e-426b-bd33-e3deac864164" />
-  <img align="center" width="430" height="450" alt="2026-01-28_9 59 06" src="https://github.com/user-attachments/assets/da9e4ae5-f73f-4cc6-ad74-bbc324548ec8" />
+  <img align="center" width="450" height="450" alt="2026-01-28_9 58 40" src="https://github.com/user-attachments/assets/3ceb69e2-a41e-426b-bd33-e3deac864164" />
+  <img align="center" width="450" height="450" alt="2026-01-28_9 59 06" src="https://github.com/user-attachments/assets/da9e4ae5-f73f-4cc6-ad74-bbc324548ec8" />
 </p>
 
 <br><br>
