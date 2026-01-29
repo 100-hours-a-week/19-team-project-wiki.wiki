@@ -104,7 +104,7 @@ Google SMTP 서비스의 Rate Limit으로 인해 실제 발송은 366건으로 �
 
 <img width="1000" height="200" alt="스크린샷 2026-01-29 13 11 37" src="https://github.com/user-attachments/assets/0e2c8f7b-4e68-4dd2-a1cd-b3d9af1079f8" />
 
-<br>
+<br><br>
 
 ### 2.2 경보별 상세 분석
 
@@ -114,7 +114,10 @@ Google SMTP 서비스의 Rate Limit으로 인해 실제 발송은 366건으로 �
 
 원인 분석 결과, 대량 요청으로 인한 메모리 부족, DB 커넥션 풀 고갈, WebSocket 연결 과부하로 인한 OOM(Out of Memory) 가능성이 확인되었습니다. 특히 21시 32분부터 시작된 대량 메시지 전송이 WebSocket 연결을 과부하시켜 백엔드 프로세스가 반복적으로 재시작된 것으로 판단됩니다.
 
-<!-- [스크린샷 8] backend-high-restart-count 알람 그래프 (41회 재시작) -->
+> Cloudwatch 경보 - backend-high-restart-count
+
+<img width="1000" height="400" alt="스크린샷 2026-01-29 13 29 43" src="https://github.com/user-attachments/assets/506ae505-d8c1-42ba-bdea-a50b59c4d1cd" />
+
 
 #### 2.2.2 DB Connection Timeout 급증
 
