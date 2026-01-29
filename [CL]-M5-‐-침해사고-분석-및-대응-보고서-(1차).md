@@ -30,6 +30,8 @@
 - 21 ~ 22시 공격의 연쇄 장애(재시작·DB 풀 고갈 누적)로 23:20대에 동시 악화했을 가능성
 - `/actuator/health` 등에 대한 반복 호출이 불안정한 서버에 겹쳤을 가능성
 
+<br>
+
 ### 1.2 공격 유형별 상세 분석
 
 #### 1.2.1 SQL Injection 공격 (18:02)
@@ -42,7 +44,7 @@
 
 <img width="1100" height="68" alt="injection_attck" src="https://github.com/user-attachments/assets/73324ca8-1e3d-43c8-a148-15c0c99f8559" />
 
-<br><br>
+<br>
 
 #### 1.2.2 이메일 인증 API 남용 (21:12 ~ 22:40)
 
@@ -74,18 +76,13 @@ Google SMTP 서비스의 Rate Limit으로 인해 실제 발송은 366건으로 �
   <img align="center" width="430" height="450" alt="2026-01-28_9 59 06" src="https://github.com/user-attachments/assets/da9e4ae5-f73f-4cc6-ad74-bbc324548ec8" />
 </p>
 
-<br><br>
-
 #### 1.2.3 대량 메시지 스팸 공격 (21:32 ~ 21:38)
 
 21시 32분부터 21시 38분까지 약 6분간 채팅 메시지 API(WebSocket 또는 REST)를 통한 대량 스팸 공격이 발생하였습니다. 메시지 테이블에 6,316 rows가 삽입되었으며, 이는 초당 약 1,000건 이상의 메시지 전송에 해당합니다.
 
 초기에는 의미 없는 짧은 문자열(`asdfasdfasdf`, `zxcv`, `asd` 등)이 전송되었으나, 후기에는 긴 랜덤 문자열(Base64 인코딩 형태)로 패턴이 변경되었습니다. 이로 인해 채팅 테이블이 오염되었고, WebSocket 연결 과부하가 발생하여 백엔드 서비스가 불안정해졌습니다.
 
-<!-- [스크린샷 5] 메시지 테이블 - 초기 스팸 패턴 (21:32 ~ 21:33) -->
-<!-- [스크린샷 6] 메시지 테이블 - 후기 랜덤 문자열 패턴 (21:38) -->
-
----
+<br>
 
 ## 2. CloudWatch 경보 발생 내역
 
@@ -181,7 +178,7 @@ CloudWatch Logs를 통해 PM2 애플리케이션 로그(stdout/stderr)가 수집
 
 23시 25분 전후의 경우, 경보 4개와 `backend_db_timeout_count=106`만으로는 "동일 공격자의 추가 요청"인지, "연쇄 장애(재시작·헬스체크 실패)"인지 구분할 수 없습니다. Caddy 액세스 로그(요청 IP·경로·응답코드 포함) 또는 구조화된 HTTP 요청 로그가 있었다면 해당 구간의 공격 지속 여부를 명확히 판단할 수 있었을 것입니다.
 
----
+<br>
 
 ## 3. PM2 및 서버 상태 분석
 
@@ -197,7 +194,9 @@ CloudWatch Logs를 통해 PM2 애플리케이션 로그(stdout/stderr)가 수집
 
 백엔드 프로세스는 20분 동안 41회 재시작되었으며, 프론트엔드는 7회 재시작되었습니다. AI 서비스는 재시작이 발생하지 않았습니다.
 
-<!-- [스크린샷 11] pm2 status 출력 결과 -->
+> PM2 프로세스 상태
+
+<img width="1000" height="150" alt="스크린샷 2026-01-28 22 08 58" src="https://github.com/user-attachments/assets/47f1aa33-9671-484f-a486-3d66df28ea0c" />
 
 ### 3.2 Backend 로그 분석
 
@@ -205,15 +204,15 @@ CloudWatch Logs를 통해 PM2 애플리케이션 로그(stdout/stderr)가 수집
 
 WebSocket 관련 에러가 지속적으로 발생하였으며, 이는 대량 메시지 전송으로 인한 WebSocket 연결 핸들링 실패로 인한 것으로 확인되었습니다. 또한 `HealthEndpointSupport` 관련 스택 트레이스가 지속적으로 출력되었으며, `JavaMailSenderImpl.testConnection` 실패(Google SMTP 차단)도 확인되었습니다.
 
-이러한 에러들은 공격으로 인한 서비스 불안정을 명확히 보여주는 증거입니다.
+> PM2 backend-out.log
 
-<!-- [스크린샷 12] PM2 backend-out.log - 에러 스택 트레이스 -->
+<img width="1000" height="500" alt="스크린샷 2026-01-28 22 12 18" src="https://github.com/user-attachments/assets/755007b3-4441-4a26-9586-4c495bd7caed" />
 
----
+<br>
 
 ## 4. 모니터링·알림 미비 사항
 
-본 절에서는 CloudWatch·Discord·애플리케이션에서 무엇이 부족했는지를 구체적으로 서술하고, 각 항목별 대응 방안을 제시합니다.
+본 절에서는 CloudWatch·Discord·애플리케이션에서 무엇이 부족했는지를 구체적으로 서술하고 각 항목별 대응 방안을 제시합니다.
 
 ### 4.1 메트릭 수집 미비
 
@@ -223,7 +222,11 @@ WebSocket 관련 에러가 지속적으로 발생하였으며, 이는 대량 메
 
 그 결과, 이메일 API 2,000회 호출·메시지 6,000건 전송 같은 공격 자체는 메트릭으로는 전혀 보이지 않았고, 나중에 재시작·DB 타임아웃이 발생한 결과만 확인할 수 있었습니다.
 
-**대응 방안**: 엔드포인트별 요청 수는 Spring Boot Actuator의 `http.server.requests`를 `uri` 태그 기준으로 분리 수집하거나, Micrometer Custom Meter로 주요 API(이메일 인증, 채팅 메시지 등)별 카운터를 추가하여 CloudWatch에 전송합니다. 동일 IP 요청 빈도는 Caddy 또는 애플리케이션에서 IP별 요청 수를 집계하는 로직을 두고, 1분당 N건 초과 시 CloudWatch 커스텀 메트릭으로 올리거나 별도 로그로 남깁니다. WebSocket 메시지 수는 채팅 메시지 전송 시점에 카운터를 증가시키는 Meter를 두고, 분당/초당 메시지 수를 메트릭으로 수집합니다. DB INSERT 빈도는 HikariCP·JPA 레벨 또는 애플리케이션에서 INSERT 성공 건수를 주기적으로 메트릭으로 노출합니다. 인증 실패 횟수는 로그인/토큰 검증 실패 시 카운터를 증가시키고, CloudWatch 알람과 연동합니다.
+**대응 방안**: 엔드포인트별 요청 수는 Spring Boot Actuator의 `http.server.requests`를 `uri` 태그 기준으로 분리 수집하거나, Micrometer Custom Meter로 주요 API(이메일 인증, 채팅 메시지 등)별 카운터를 추가하여 CloudWatch에 전송합니다. 
+
+동일 IP 요청 빈도는 Caddy 또는 애플리케이션에서 IP별 요청 수를 집계하는 로직을 두고, 1분당 N건 초과 시 CloudWatch 커스텀 메트릭으로 올리거나 별도 로그로 남깁니다. 
+
+WebSocket 메시지 수는 채팅 메시지 전송 시점에 카운터를 증가시키는 Meter를 두고, 분당/초당 메시지 수를 메트릭으로 수집합니다. DB INSERT 빈도는 HikariCP·JPA 레벨 또는 애플리케이션에서 INSERT 성공 건수를 주기적으로 메트릭으로 노출합니다. 인증 실패 횟수는 로그인/토큰 검증 실패 시 카운터를 증가시키고 CloudWatch 알람과 연동합니다.
 
 #### 4.1.2 HTTP 지표의 한계
 
@@ -233,15 +236,11 @@ WebSocket 관련 에러가 지속적으로 발생하였으며, 이는 대량 메
 
 **대응 방안**: 엔드포인트별 분리를 위해 `http.server.requests`를 `tag=uri:/api/v1/email-verifications/**` 등으로 태그별로 수집하거나, 주요 API마다 Custom Timer/Counter를 두어 요청 수·응답 시간·상태 코드(2xx/4xx/5xx)를 별도 메트릭으로 올립니다. 2xx 요청도 모니터링할 수 있도록, 엔드포인트별 2xx 카운트 메트릭을 추가하고 "단위 시간당 N건 초과" 시 알람을 거는 정책을 둡니다. Actuator 미응답 시에는 collect-metrics.sh에서 Actuator 호출 실패 시 별도 메트릭(예: `backend_actuator_unreachable`)을 1로 올려, "메트릭이 0인 이유가 다운 때문인지" 구분할 수 있게 합니다.
 
-<!-- [스크린샷 13] CloudWatch Dashboard - Backend HTTP Metrics (Overall) -->
-
 #### 4.1.3 Tier1 API·공격 대상 API 지표 미수집
 
 대시보드에 Tier1 API(Signup, Kakao Login, Token Refresh, Experts Search, Chats, Resume Parsing)용 2xx/5xx Request Count 위젯이 있으나, 실제로 해당 메트릭이 수집·전송되지 않아 "사용 가능한 데이터가 없습니다" 상태였습니다. 더욱이 공격 대상이 된 이메일 인증 API(`/api/v1/email-verifications/public`)는 Tier1 목록에 아예 포함되어 있지 않아, 해당 API에 대한 요청 수·에러율을 보는 체계 자체가 없었습니다.
 
 **대응 방안**: Tier1 메트릭이 나오도록 Actuator 또는 Micrometer에서 uri 태그별 메트릭이 CloudWatch로 전송되도록 설정을 점검하고, 네임스페이스·메트릭명을 대시보드 위젯과 일치시킵니다. 이메일 인증·채팅 메시지 등 공개·민감 API를 Tier1에 추가하거나 별도 "보안 관심 API" 목록으로 두고, 해당 엔드포인트에 한해 요청 수·응답 시간·5xx 건수를 반드시 수집·대시보드에 표시합니다.
-
-<!-- [스크린샷 14] Tier1 APIs 위젯 - 데이터 없음 상태 -->
 
 #### 4.1.4 네트워크 지표의 한계
 
@@ -305,7 +304,7 @@ SQL Injection 페이로드(`' UNION SELECT NULL --`)가 사용자 입력으로 �
 
 **대응 방안**: 비정상 입력 패턴 로깅을 위해 `UNION`, `SELECT NULL`, `--` 등 SQL Injection 관련 패턴이 포함된 입력이 들어오면 WARN/ERROR 로그를 남기고, 가능하면 CloudWatch Logs로 전송해 Logs Insights·알람과 연동합니다. 필요 시 차단을 위해 심한 패턴은 400 Bad Request로 거절하고, 동일 IP에서 반복 시 일시 차단하는 정책을 검토합니다. 정기 검토를 통해 주기적으로 해당 로그를 검토해 새로운 패턴을 블랙리스트에 추가합니다.
 
----
+<br>
 
 ## 5. 피해 요약
 
@@ -340,7 +339,7 @@ SQL Injection 페이로드(`' UNION SELECT NULL --`)가 사용자 입력으로 �
 | CloudWatch 알람 비용 | 추가 알람 발생 비용 |
 | 서비스 다운타임 | 사용자 이탈 가능성 |
 
----
+<br>
 
 ## 6. 침해사고 종합 분석
 
@@ -363,7 +362,7 @@ SQL Injection 페이로드(`' UNION SELECT NULL --`)가 사용자 입력으로 �
 3. **자원 남용**: 21:12 ~ 22:40 이메일 인증 API 대량 호출(약 2,000회 시도, 366건 DB 기록), 21:32 ~ 21:38 채팅 메시지 약 6,000건 전송
 4. **결과**: DB 커넥션 풀 고갈, Backend 41회·Frontend 7회 재시작, 23:25분경 CloudWatch 경보 4건 발생, 디스크 사용률 95% 이상(20:34) 등 리소스 악화
 
----
+<br>
 
 ## 7. 대응 내역
 
@@ -423,7 +422,7 @@ Backend·Frontend·AI 서비스는 PM2 기준 온라인 상태를 유지하고 �
 | **개선 방안 수립** | Rate Limiting, Swagger 비활성화, 모니터링·로깅 강화 등 7장 개선 방안 정리 및 우선순위 산정 |
 | **재발 방지** | 개선 방안 이행 후, 엔드포인트별·IP별 지표 및 액세스 로그(CloudWatch Logs 등) 도입으로<br>동일 유형 공격 조기 탐지 체계 구축 권장 |
 
----
+<br>
 
 ## 8. 보안 취약점 외부 노출 확인
 
@@ -431,7 +430,8 @@ Backend·Frontend·AI 서비스는 PM2 기준 온라인 상태를 유지하고 �
 
 공격자가 Swagger API 문서(`/v3/api-docs`)를 획득한 것으로 확인되었습니다. API 엔드포인트, 파라미터, 요청/응답 구조가 완전히 노출된 상태였으며, 이를 기반으로 타겟 공격이 수행된 것으로 보입니다.
 
-<!-- [스크린샷 15] Discord 채널 - API 문서 획득 증거 -->
+<img width="750" height="250" alt="스크린샷 2026-01-29 16 18 27" src="https://github.com/user-attachments/assets/415e07f3-c0e1-48cc-8ef4-00e2be6306fc" />
+
 
 ### 8.2 노출된 정보
 
@@ -442,7 +442,7 @@ Backend·Frontend·AI 서비스는 PM2 기준 온라인 상태를 유지하고 �
 - 응답 데이터 구조
 - 인증이 필요 없는 공개 API 식별 가능
 
----
+<br>
 
 ## 9. 개선 방안
 
