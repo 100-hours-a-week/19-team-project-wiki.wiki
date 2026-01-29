@@ -208,7 +208,7 @@ WebSocket 관련 에러가 지속적으로 발생하였으며, 이는 대량 메
 
 <img width="1000" height="500" alt="스크린샷 2026-01-28 22 12 18" src="https://github.com/user-attachments/assets/755007b3-4441-4a26-9586-4c495bd7caed" />
 
-<br>
+<br><br>
 
 ## 4. 모니터링·알림 미비 사항
 
