@@ -1,8 +1,8 @@
-# AWS CloudWatch 로그 모니터링 구축 가이드
+# AWS CloudWatch 로그 모니터링 구축 문서
 
-이 문서는 **IAM 권한 설정**부터 **ARM64 환경**의 로그 관리 과정을 다룹니다.
+해당 문서는 **IAM 권한 설정**부터 **ARM64 환경**의 로그 관리 과정을 다룹니다.
 
----
+<br>
 
 ## 1단계: IAM 역할(Role) 생성 및 EC2 연결 (Pre-requisite)
 
