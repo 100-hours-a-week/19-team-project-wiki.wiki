@@ -55,8 +55,8 @@ Google SMTP 서비스의 Rate Limit으로 인해 실제 발송은 366건으로 �
 > 21:32 ~ 21:38 - 약 6천개의 메시지 전송
 
 <p>
-  <img align="left" width="450" height="270" alt="image3" src="https://github.com/user-attachments/assets/b8cc3a1e-8785-4d65-ab8b-bc10512124a9" />
-  <img align="center" width="450" height="270" alt="image4" src="https://github.com/user-attachments/assets/d3617eb5-ad8c-4957-a8d0-cd027f7e63eb" />
+  <img align="left" width="400" height="270" alt="image3" src="https://github.com/user-attachments/assets/b8cc3a1e-8785-4d65-ab8b-bc10512124a9" />
+  <img align="left" width="400" height="270" alt="image4" src="https://github.com/user-attachments/assets/d3617eb5-ad8c-4957-a8d0-cd027f7e63eb" />
 </p>
 
 
