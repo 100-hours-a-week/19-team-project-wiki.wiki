@@ -114,10 +114,11 @@ Google SMTP 서비스의 Rate Limit으로 인해 실제 발송은 366건으로 �
 
 원인 분석 결과, 대량 요청으로 인한 메모리 부족, DB 커넥션 풀 고갈, WebSocket 연결 과부하로 인한 OOM(Out of Memory) 가능성이 확인되었습니다. 특히 21시 32분부터 시작된 대량 메시지 전송이 WebSocket 연결을 과부하시켜 백엔드 프로세스가 반복적으로 재시작된 것으로 판단됩니다.
 
-> Cloudwatch 경보 - backend-high-restart-count
+> Cloudwatch - backend-high-restart-count 알람 그래프
 
 <img width="1000" height="400" alt="스크린샷 2026-01-29 13 29 43" src="https://github.com/user-attachments/assets/506ae505-d8c1-42ba-bdea-a50b59c4d1cd" />
 
+<br><br>
 
 #### 2.2.2 DB Connection Timeout 급증
 
@@ -125,7 +126,11 @@ Google SMTP 서비스의 Rate Limit으로 인해 실제 발송은 366건으로 �
 
 대량 INSERT 요청으로 인한 커넥션 풀 고갈이 주요 원인으로 보입니다. HikariCP 커넥션 대기 큐가 포화되었으며, 이메일 발송 API의 동기 처리로 인해 커넥션 점유가 장기화되었습니다. 23시 26분 시점에 `backend_db_timeout_count`가 106으로 스파이크한 것은 23시 25분 ~ 23시 26분 구간에 DB 커넥션 대기/타임아웃이 집중 발생했음을 의미합니다.
 
-<!-- [스크린샷 9] backend-db-connection-timeout 알람 그래프 (106회) -->
+> Cloudwatch - backend-db-connection-timeout 알람 그래프
+
+<img width="1000" height="400" alt="스크린샷 2026-01-29 13 28 55" src="https://github.com/user-attachments/assets/918bd4f9-4462-4fbe-af1c-883cd8168fd2" />
+
+<br><br>
 
 #### 2.2.3 Frontend 재시작 횟수 증가
 
