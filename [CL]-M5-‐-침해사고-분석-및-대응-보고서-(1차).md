@@ -57,16 +57,15 @@ Google SMTP 서비스의 Rate Limit으로 인해 실제 발송은 366건으로 �
 > 21:32 ~ 21:38 - 약 6천개의 메시지 전송
 
 <p>
-  <img align="left" width="430" height="250" alt="image3" src="https://github.com/user-attachments/assets/b8cc3a1e-8785-4d65-ab8b-bc10512124a9" />
-  <img align="center" width="430" height="250" alt="image4" src="https://github.com/user-attachments/assets/d3617eb5-ad8c-4957-a8d0-cd027f7e63eb" />
+  <img align="left" width="430" height="250" alt="image" src="https://github.com/user-attachments/assets/1a5abaa0-3dfb-489d-befc-fc74dd3ddde5" />
+  <img align="center" width="430" height="250" alt="image1" src="https://github.com/user-attachments/assets/6e38ab99-4a97-4694-93e7-27d6d26e4bc6" />
 </p>
-
 
 > 21:12 ~ 22:40 - 이메일 전송 대략 2천번 시도
 
 <p>
-  <img align="left" width="430" height="250" alt="image" src="https://github.com/user-attachments/assets/1a5abaa0-3dfb-489d-befc-fc74dd3ddde5" />
-  <img align="center" width="430" height="250" alt="image1" src="https://github.com/user-attachments/assets/6e38ab99-4a97-4694-93e7-27d6d26e4bc6" />
+  <img align="left" width="430" height="250" alt="image3" src="https://github.com/user-attachments/assets/b8cc3a1e-8785-4d65-ab8b-bc10512124a9" />
+  <img align="center" width="430" height="250" alt="image4" src="https://github.com/user-attachments/assets/d3617eb5-ad8c-4957-a8d0-cd027f7e63eb" />
 </p>
 
 > 초기 응답 시간: 3,762ms → 30,000ms 이상 증가
