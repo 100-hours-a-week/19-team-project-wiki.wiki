@@ -278,5 +278,5 @@ k6 run load-test.js
 
 ## 다음 단계
 
-- [[부하테스트 실행 결과 보기](https://claude.ai/chat/%EB%B6%80%ED%95%98%ED%85%8C%EC%8A%A4%ED%8A%B8-%EA%B2%B0%EA%B3%BC.md)](./부하테스트-결과.md)
-- [[스크립트 상세 설명 보기](https://claude.ai/chat/%EB%B6%80%ED%95%98%ED%85%8C%EC%8A%A4%ED%8A%B8-%EC%8A%A4%ED%81%AC%EB%A6%BD%ED%8A%B8.md)](./부하테스트-스크립트.md)
+- [[부하테스트 실행 결과 보기]()](./부하테스트-결과.md)
+- [[스크립트 상세 설명 보기]()](./부하테스트-스크립트.md)
