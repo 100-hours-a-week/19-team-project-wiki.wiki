@@ -278,5 +278,4 @@ k6 run load-test.js
 
 ## 다음 단계
 
-- [[부하테스트 실행 결과 보기]()](./부하테스트-결과.md)
-- [[스크립트 상세 설명 보기]()](./부하테스트-스크립트.md)
+- [[부하테스트 실행 결과 보기](https://github.com/100-hours-a-week/19-team-project-wiki/wiki/%5BCL%5D-M6-%E2%80%90-%EB%B6%80%ED%95%98%ED%85%8C%EC%8A%A4%ED%8A%B8-%EA%B2%B0%EA%B3%BC-%EB%B0%8F-%EC%B5%9C%EC%A2%85-%EB%B3%B4%EA%B3%A0%EC%84%9C)](./부하테스트-결과.md)
