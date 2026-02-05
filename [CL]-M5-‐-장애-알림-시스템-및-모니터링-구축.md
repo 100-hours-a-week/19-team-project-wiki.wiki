@@ -75,7 +75,7 @@
 
 ### 3.1 대시보드 목록
 <p>
-  <img width="1000" height="300" alt="스크린샷 2026-02-05 23 05 34" src="https://github.com/user-attachments/assets/3d4819b7-2043-4ea5-a7b6-402391accb08" />
+  <img width="1000" height="280" alt="스크린샷 2026-02-05 23 05 34" src="https://github.com/user-attachments/assets/3d4819b7-2043-4ea5-a7b6-402391accb08" />
 </p>
 
 | 대시보드 이름             | 목적                                | 주요 모니터링 대상                    |
@@ -95,8 +95,8 @@
 #### 3.2.1 `ReFit-Infra-Overview`
 
 <p>
-  <img width="1000" height="400" alt="스크린샷 2026-02-05 23 09 07" src="https://github.com/user-attachments/assets/9c5946aa-da5a-4488-8a21-a7f28b5bd858" />
-  <img width="1000" height="200" alt="스크린샷 2026-02-05 23 10 27" src="https://github.com/user-attachments/assets/cd8d80f2-2c10-4296-bd42-a81a540c976c" />
+  <img width="1000" height="380" alt="스크린샷 2026-02-05 23 09 07" src="https://github.com/user-attachments/assets/9c5946aa-da5a-4488-8a21-a7f28b5bd858" />
+  <img width="1000" height="180" alt="스크린샷 2026-02-05 23 10 27" src="https://github.com/user-attachments/assets/cd8d80f2-2c10-4296-bd42-a81a540c976c" />
 </p>
 
 - **EC2 상태**
@@ -115,10 +115,10 @@
 #### 3.2.2 `ReFit-Backend`
 
 <p>
-  <img width="1000" height="350" alt="스크린샷 2026-02-05 23 12 21" src="https://github.com/user-attachments/assets/53294d1b-397c-4a2d-983e-2fb8f94aa105" />
-  <img width="1000" height="300" alt="스크린샷 2026-02-05 23 12 51" src="https://github.com/user-attachments/assets/41b0ef44-27e9-4230-bc28-005dbed56970" />
-  <img width="1000" height="300" alt="스크린샷 2026-02-05 23 13 16" src="https://github.com/user-attachments/assets/00a8ef58-47f5-46eb-bc86-8395886c6a5c" />
-  <img width="1000" height="130" alt="스크린샷 2026-02-05 23 13 35" src="https://github.com/user-attachments/assets/3960c1cf-5f01-4f1e-8365-47875fc8b690" />
+  <img width="1000" height="330" alt="스크린샷 2026-02-05 23 12 21" src="https://github.com/user-attachments/assets/53294d1b-397c-4a2d-983e-2fb8f94aa105" />
+  <img width="1000" height="280" alt="스크린샷 2026-02-05 23 12 51" src="https://github.com/user-attachments/assets/41b0ef44-27e9-4230-bc28-005dbed56970" />
+  <img width="1000" height="280" alt="스크린샷 2026-02-05 23 13 16" src="https://github.com/user-attachments/assets/00a8ef58-47f5-46eb-bc86-8395886c6a5c" />
+  <img width="1000" height="110" alt="스크린샷 2026-02-05 23 13 35" src="https://github.com/user-attachments/assets/3960c1cf-5f01-4f1e-8365-47875fc8b690" />
 </p>
 
 - **HTTP 품질**
