@@ -58,11 +58,30 @@
 
   ### 4.1.1 기존 쿼리 구조
 ```
-  SELECT DISTINCT u.*
-  FROM users u
-  LEFT JOIN user_jobs uj ON u.id = uj.user_id
-  LEFT JOIN user_skills us ON u.id = us.user_id
-  WHERE u.nickname ILIKE '%keyword%'
+@Query("""
+      SELECT DISTINCT u FROM User u
+      LEFT JOIN u.userJobs uj
+      LEFT JOIN u.userSkills us
+      WHERE u.userType = 'EXPERT'
+      AND (:keyword IS NULL
+           OR u.nickname ILIKE CONCAT('%', CAST(:keyword AS text), '%')
+           OR u.introduction ILIKE CONCAT('%', CAST(:keyword AS text), '%')
+           OR uj.job.name ILIKE CONCAT('%', CAST(:keyword AS text), '%')
+           OR us.skill.name ILIKE CONCAT('%', CAST(:keyword AS text), '%'))
+      AND (:jobId IS NULL OR uj.job.id = :jobId)
+      AND (:skillId IS NULL OR us.skill.id = :skillId)
+      AND (:careerLevelId IS NULL OR u.careerLevel.id = :careerLevelId)
+      AND (:cursorId IS NULL OR u.id < :cursorId)
+      ORDER BY u.id DESC
+  """)
+    List<User> searchExpertsByCursor(
+            @Param("keyword") String keyword,
+            @Param("jobId") Long jobId,
+            @Param("skillId") Long skillId,
+            @Param("careerLevelId") Long careerLevelId,
+            @Param("cursorId") Long cursorId,
+            Pageable pageable
+    );
 ```
   ### 문제점
 
