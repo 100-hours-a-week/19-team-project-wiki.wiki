@@ -118,7 +118,7 @@
   <img width="1000" height="330" alt="스크린샷 2026-02-05 23 12 21" src="https://github.com/user-attachments/assets/53294d1b-397c-4a2d-983e-2fb8f94aa105" />
   <img width="1000" height="280" alt="스크린샷 2026-02-05 23 12 51" src="https://github.com/user-attachments/assets/41b0ef44-27e9-4230-bc28-005dbed56970" />
   <img width="1000" height="280" alt="스크린샷 2026-02-05 23 13 16" src="https://github.com/user-attachments/assets/00a8ef58-47f5-46eb-bc86-8395886c6a5c" />
-  <img width="1000" height="110" alt="스크린샷 2026-02-05 23 13 35" src="https://github.com/user-attachments/assets/3960c1cf-5f01-4f1e-8365-47875fc8b690" />
+  <img width="1000" height="130" alt="스크린샷 2026-02-05 23 13 35" src="https://github.com/user-attachments/assets/3960c1cf-5f01-4f1e-8365-47875fc8b690" />
 </p>
 
 - **HTTP 품질**
@@ -137,9 +137,9 @@
 #### 3.2.3 `ReFit-Frontend`
 
 <p>
-  <img width="1000" height="350" alt="스크린샷 2026-02-05 23 15 59" src="https://github.com/user-attachments/assets/c7f4b78e-eb76-466b-9663-a5c1762d46f7" />
-  <img width="1000" height="250" alt="스크린샷 2026-02-05 23 16 37" src="https://github.com/user-attachments/assets/4e327e1d-e01d-44c8-8d85-9fa7d0b7f8f0" />
-  <img width="1000" height="280" alt="스크린샷 2026-02-05 23 16 59" src="https://github.com/user-attachments/assets/383986fd-f21c-4be2-a3ba-679f250ca7dc" />
+  <img width="1000" height="330" alt="스크린샷 2026-02-05 23 15 59" src="https://github.com/user-attachments/assets/c7f4b78e-eb76-466b-9663-a5c1762d46f7" />
+  <img width="1000" height="230" alt="스크린샷 2026-02-05 23 16 37" src="https://github.com/user-attachments/assets/4e327e1d-e01d-44c8-8d85-9fa7d0b7f8f0" />
+  <img width="1000" height="260" alt="스크린샷 2026-02-05 23 16 59" src="https://github.com/user-attachments/assets/383986fd-f21c-4be2-a3ba-679f250ca7dc" />
 </p>
 
 - **프로세스/자원**
@@ -152,8 +152,8 @@
 #### 3.2.4 `ReFit-AI`
 
 <p>
-  <img width="1000" height="350" alt="스크린샷 2026-02-05 23 20 36" src="https://github.com/user-attachments/assets/529c95e8-dac5-4a59-94a8-154d9e6c6d8c" />
-  <img width="1000" height="290" alt="스크린샷 2026-02-05 23 21 24" src="https://github.com/user-attachments/assets/d1f02757-f3f4-45c6-9cb4-1043225ed85f" />
+  <img width="1000" height="330" alt="스크린샷 2026-02-05 23 20 36" src="https://github.com/user-attachments/assets/529c95e8-dac5-4a59-94a8-154d9e6c6d8c" />
+  <img width="1000" height="270" alt="스크린샷 2026-02-05 23 21 24" src="https://github.com/user-attachments/assets/d1f02757-f3f4-45c6-9cb4-1043225ed85f" />
 </p>
 
 - **AI 서비스 상태**
@@ -167,8 +167,8 @@
 #### 3.2.5 `ReFit-Access`
 
 <p>
-  <img width="1000" height="190" alt="스크린샷 2026-02-05 23 22 53" src="https://github.com/user-attachments/assets/b7861561-a896-4f79-87bd-4e427e976f8b" />
-  <img width="1000" height="250" alt="스크린샷 2026-02-05 23 23 21" src="https://github.com/user-attachments/assets/559409e6-48ff-418d-9d0c-2bd0ea1ea554" />
+  <img width="1000" height="180" alt="스크린샷 2026-02-05 23 22 53" src="https://github.com/user-attachments/assets/b7861561-a896-4f79-87bd-4e427e976f8b" />
+  <img width="1000" height="230" alt="스크린샷 2026-02-05 23 23 21" src="https://github.com/user-attachments/assets/559409e6-48ff-418d-9d0c-2bd0ea1ea554" />
 
 </p>
 
@@ -198,8 +198,8 @@
 ### 4.2 알람 흐름
 
 <p>
-  <img width="1000" height="280" alt="스크린샷 2026-02-05 23 29 26" src="https://github.com/user-attachments/assets/33c7024e-4785-4ff9-a415-617aa6e7c633" />
-  <img width="1000" height="500" alt="스크린샷 2026-02-05 23 30 49" src="https://github.com/user-attachments/assets/d35f9708-283e-4f6c-84cc-f2ec5994e7fc" />
+  <img width="1000" height="260" alt="스크린샷 2026-02-05 23 29 26" src="https://github.com/user-attachments/assets/33c7024e-4785-4ff9-a415-617aa6e7c633" />
+  <img width="1000" height="480" alt="스크린샷 2026-02-05 23 30 49" src="https://github.com/user-attachments/assets/d35f9708-283e-4f6c-84cc-f2ec5994e7fc" />
 </p>
 
 - **CloudWatch Alarm**
@@ -296,7 +296,7 @@
 ### 6.1 메시지 구조
 
 <p>
-  <img width="500" height="220" alt="스크린샷 2026-02-05 23 34 09" src="https://github.com/user-attachments/assets/b2956e2d-0832-43f0-bc73-f9157cfa9463" />
+  <img width="500" height="200" alt="스크린샷 2026-02-05 23 34 09" src="https://github.com/user-attachments/assets/b2956e2d-0832-43f0-bc73-f9157cfa9463" />
 </p>
 
 - **제목(Title)**
