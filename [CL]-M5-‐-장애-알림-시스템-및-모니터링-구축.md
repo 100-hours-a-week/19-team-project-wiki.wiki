@@ -199,7 +199,7 @@
 
 <p>
   <img width="1000" height="260" alt="스크린샷 2026-02-05 23 29 26" src="https://github.com/user-attachments/assets/33c7024e-4785-4ff9-a415-617aa6e7c633" />
-  <img width="1000" height="480" alt="스크린샷 2026-02-05 23 30 49" src="https://github.com/user-attachments/assets/d35f9708-283e-4f6c-84cc-f2ec5994e7fc" />
+  <img width="1000" height="460" alt="스크린샷 2026-02-05 23 30 49" src="https://github.com/user-attachments/assets/d35f9708-283e-4f6c-84cc-f2ec5994e7fc" />
 </p>
 
 - **CloudWatch Alarm**
@@ -296,7 +296,7 @@
 ### 6.1 메시지 구조
 
 <p>
-  <img width="500" height="200" alt="스크린샷 2026-02-05 23 34 09" src="https://github.com/user-attachments/assets/b2956e2d-0832-43f0-bc73-f9157cfa9463" />
+  <img width="500" height="220" alt="스크린샷 2026-02-05 23 34 09" src="https://github.com/user-attachments/assets/b2956e2d-0832-43f0-bc73-f9157cfa9463" />
 </p>
 
 - **제목(Title)**
