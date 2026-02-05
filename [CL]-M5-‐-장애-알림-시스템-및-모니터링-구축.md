@@ -1,286 +1,257 @@
-## 1. 개요
-
-### 1.1 목적
-본 문서는 Re-Fit 서비스 v1(단일 EC2·PM2·빅뱅 배포) 환경에서 **장애 알림 및 모니터링 체계**를 어떻게 설계·구축했는지 정리한 문서입니다.  
-특히 **CloudWatch 기반 인프라/서비스/애플리케이션 모니터링과 Discord 알림 체계**를 중심으로, 우리 서비스 상황에 맞게 어떤 지표를 선택했고 어떻게 활용하는지 설명합니다.
-
-### 1.2 시스템 환경
-- 인프라: EC2 t4g.medium 1대 (2 vCPU, 4GB RAM, 30GB 디스크)
-- 서비스:
-  - Backend: Spring Boot (포트 8080, Actuator 사용)
-  - Frontend: Next.js (포트 3000, PM2 Cluster)
-  - AI: FastAPI (포트 8000, Uvicorn)
-- 공통:
-  - 프로세스 관리: PM2
-  - 리버스 프록시: Caddy
-  - 배포: GitHub Actions 기반 빅뱅 배포(CI/CD)
-
-### 1.3 문제 인식과 목표
-- 단일 인스턴스 구조상, **CPU/메모리/디스크/네트워크 중 하나만 문제가 생겨도 전체 서비스 장애**로 이어질 수 있습니다.
-- 초기에는 로그 위주의 사후 분석에 의존하여, 장애를 **“발생 후”에야 인지**하는 경우가 많았습니다.
-
-이를 개선하기 위해 v1에서는 다음을 목표로 합니다.
-- 서비스와 인프라의 **핵심 지표를 CloudWatch로 수집**하고,
-- **장애 징후를 Discord 알림으로 조기에 인지**하며,
-- 배포/롤백 결과를 **모니터링 체계와 연결**해 운영 리스크를 줄입니다.
-
----
-
-## 2. 모니터링 범위와 구조
-
-### 2.1 모니터링 범위
-- 인프라 레벨: EC2 CPU, 메모리, 디스크, 네트워크 (CloudWatch 기본 메트릭 및 Agent 기준)
-- 서비스/프로세스 레벨: PM2 프로세스 상태, 헬스체크, 서비스별 메모리 사용량, 재시작 횟수, Caddy 상태
-- 애플리케이션 레벨(Backend): HTTP 요청량/지연, 5xx 오류, JVM Heap/GC, DB 커넥션 풀 상태
-- 네트워크 레벨: 서비스(포트)별 트래픽량 및 패킷 수
-
-### 2.2 구성 요소
-- CloudWatch Metrics: 위 지표들을 네임스페이스 `ReFit/Infrastructure`에 저장
-- CloudWatch Dashboard: 인프라/서비스/애플리케이션 상태를 한 화면에서 조회
-- CloudWatch Alarm: 핵심 지표 기준으로 이상 상황을 감지
-- Discord: 알림 채널로 사용 (배포/롤백, 장애·공격 징후 알림 수신)
-- GitHub Actions:
-  - `ci.yml`, `cd.yml`: 빌드 및 배포, 배포 전·후 SLI/SLO 검증
-  - `rollback.yml`: 백엔드 롤백 및 결과 알림
-
-### 2.3 데이터 흐름
-
-```mermaid
-flowchart LR
-  EC2["EC2 (Backend · Frontend · AI)"] --> METRICS["CloudWatch Metrics (ReFit/Infrastructure)"]
-  METRICS --> DASH["CloudWatch Dashboards"]
-  METRICS --> ALARM["CloudWatch Alarms"]
-  ALARM --> DISCORD["Discord 알림 채널"]
-
-  GHA["GitHub Actions (CI · CD · Rollback)"] --> METRICS
-  GHA --> DISCORD
-```
-
----
-
-## 3. 지표 설계
-
-### 3.1 설계 원칙
-- **서비스 가용성에 직접적인 영향이 있는 지표를 우선**합니다.
-- **장애의 조기 징후를 포착할 수 있는 지표**(메모리 압박, 재시작 증가, 5xx 급증 등)를 포함합니다.
-- 알림이 발생했을 때 **즉시 어떤 액션을 취할지 연결할 수 있는 정도로만** 지표를 유지합니다.
-  - 즉, “무엇을 얼마나 보는가”보다 “이 수치를 보고 어떤 장애를 얼마나 빨리 찾을 수 있는가”를 기준으로 지표를 선정했습니다.
-
-### 3.2 서비스 상태 지표 (PM2 / 헬스체크)
-다음 지표들은 Backend·Frontend·AI **세 서비스 모두에 공통으로 적용**되며, “살아있는지/죽었는지”를 가장 빠르게 알려주는 역할을 합니다.  
-모두 `ReFit/Infrastructure` 네임스페이스로 전송됩니다.
-
-- `backend_process_status` / `frontend_process_status` / `ai_service_process_status`
-  - 선택 이유:
-    - PM2 기준 **프로세스 단위 상태**를 바로 알 수 있어, 애플리케이션이 완전히 죽었는지(프로세스 다운)부터 빠르게 구분할 수 있습니다.
-    - 단일 EC2 위에 Backend·Frontend·AI가 함께 올라가 있기 때문에, **어느 계층에서 먼저 무너졌는지**를 이 지표 하나로 1차 식별합니다.
-
-- `backend_health_status` / `frontend_health_status` / `ai_service_health_status`
-  - 선택 이유:
-    - 프로세스가 떠 있어도 의존성(DB, 외부 API 등) 문제로 **실제 요청 처리가 안 되는 “반쯤 죽은 상태”**를 구분하기 위함입니다.
-    - Backend는 `/actuator/health`, Frontend는 루트 페이지, AI는 `/health`를 기준으로, **실제 사용자 경로와 최대한 가까운 헬스 엔드포인트**를 사용했습니다.
-
-- `caddy_service_status`
-  - 선택 이유:
-    - 세 서비스가 모두 Caddy 뒤에 있기 때문에, Caddy가 죽으면 **전체 서비스가 한 번에 끊기는 단일 장애 지점(SPOF)** 입니다.
-    - 따라서 Caddy를 별도 지표로 분리해, “애플리케이션 문제가 아니라 L7 프록시 장애”라는 것을 즉시 구분할 수 있도록 했습니다.
-
-
-### 3.3 리소스·안정성 지표
-Backend·Frontend·AI 각각에 대해 **메모리 사용량과 재시작 횟수**를 공통으로 추적합니다.  
-이는 “서비스가 죽지는 않았지만, 뒤에서 계속 흔들리고 있는지”를 보는 데 초점을 둔 지표들입니다.
-
-- `backend_memory_usage` / `frontend_memory_usage` / `ai_service_memory_usage`
-  - 선택 이유:
-    - 단일 EC2(t4g.medium)에서 세 서비스를 함께 올리기 때문에, **한 서비스의 메모리 누수/스파이크가 다른 서비스 장애로 전파**될 수 있습니다.
-    - PM2 수준에서의 메모리만 보면, OS 수준 메모리보다 **“어느 서비스가 문제를 만드는지”를 바로 찾을 수 있어** 장애 시 트러블슈팅이 빨라집니다.
-
-- `backend_restart_count` / `frontend_restart_count` / `ai_service_restart_count`
-  - 선택 이유:
-    - 짧은 시간 동안 재시작 수가 계속 증가하면, 사용자가 느끼는 것은 **짧은 장애가 여러 번 반복되는 불안정한 상태**입니다.
-    - 특히 AI 서비스는 모델 로딩 실패, Frontend는 빌드 산출물 문제 등으로 **프로세스 크래시가 반복되는 패턴**을 잡기 위해 재시작 카운트를 별도로 두었습니다.
-
-
-### 3.4 Backend 애플리케이션 지표 (Actuator)
-Backend는 `spring-boot-starter-actuator`를 사용하며, `application-prod.yml`에서 `health, metrics, info`를 노출합니다.  
-Frontend·AI는 프레임워크 특성상 동일 수준의 애플리케이션 메트릭을 제공하지 않기 때문에, **가장 장애 영향도가 크고 복잡도가 높은 Backend에 한해 심층 지표를 수집**합니다.
-
-#### 3.4.1 HTTP 지표를 선택한 이유
-- 사용 지표: `backend_http_requests_count`, `backend_http_requests_time_total`, `backend_http_requests_time_max`, `backend_http_5xx_count`, `backend_http_requests_active`
-- 선택 이유:
-  - **5xx 비율**은 Backend SLI(SLO)에서 “가용성”을 정의하는 핵심 지표이므로, Error Budget 판단과 직결됩니다.
-  - 총 처리 시간/최대 응답 시간은, CPU나 네트워크가 정상이어도 **특정 엔드포인트 지연으로 인한 체감 품질 저하**를 잡기 위해 필요합니다.
-  - 활성 요청 수는, 트래픽 급증 시 **큐잉/포화 상태(Back-pressure)** 로 넘어가기 직전의 징후를 보는 용도로 사용합니다.
-
-#### 3.4.2 JVM 지표를 선택한 이유
-- 사용 지표: `backend_jvm_gc_time_total`, `backend_jvm_heap_used_mb`, `backend_jvm_heap_max_mb`, `backend_jvm_heap_usage_percent`, `backend_jvm_threads_live`
-- 선택 이유:
-  - 단일 EC2 환경에서 GC Stop-the-world가 길어지면, 인프라 지표는 멀쩡해 보여도 **짧은 전체 서비스 멈춤**이 반복될 수 있습니다. GC 시간과 Heap 사용률로 이를 조기 감지합니다.
-  - Heap 사용량/최대치/사용률을 함께 보면, “점점 차오르는 누수 패턴인지, 일시적인 스파이크인지”를 구분할 수 있어 **메모리 튜닝과 릴리즈 판단**에 도움을 줍니다.
-  - Live Thread 수는, 트래픽 증가 때문인지, 쓰레드 누수/Deadlock 때문인지 등 **장애 원인 분리**에 필요한 최소한의 JVM 레벨 힌트를 제공합니다.
-
-#### 3.4.3 DB 커넥션 풀(HikariCP) 지표를 선택한 이유
-- 사용 지표(요약):  
-  - 연결 수 관련: `backend_db_active_connections`, `backend_db_idle_connections`, `backend_db_pending_connections`, `backend_db_pool_size`, `backend_db_max_connections`, `backend_db_min_connections`  
-  - 장애 징후 관련: `backend_db_timeout_count`  
-  - 성능/사용 패턴 관련: `backend_db_connection_acquire_count`, `backend_db_connection_acquire_time_max`, `backend_db_connection_usage_count`, `backend_db_connection_usage_time_total`, `backend_db_connection_creation_count`, `backend_db_connection_creation_time_max`
-- 선택 이유:
-  - API 에러가 발생했을 때, 그것이 **DB 풀 고갈/대기 때문인지, 애플리케이션 로직 오류인지**를 빠르게 구분하기 위해 DB 레벨 지표를 별도로 뽑았습니다.
-  - Pending/Timeout과 Acquire/Creation 시간 지표를 함께 보면, 트래픽 증가에 비해 풀 설정이 부족한지, 특정 시점에만 연결이 몰리는지 등 **용량 계획과 쿼리 튜닝 대상**을 좁힐 수 있습니다.
-  - 단일 인스턴스 구조에서 DB는 주요 SPOF이므로, Backend HTTP 5xx 급증 시 **DB 풀 상태를 1차로 의심하고 확인할 수 있게** 구성했습니다.
-
-
-### 3.5 서비스별 네트워크 지표
-포트별로 Backend(8080)·Frontend(3000)·AI(8000)가 분리되어 있기 때문에, **서비스 단위로 트래픽 패턴과 공격 징후를 구분**할 수 있도록 네트워크 카운터를 수집합니다.
-
-- Backend: `backend_net_bytes_in`, `backend_net_bytes_out`, `backend_net_packets_in`, `backend_net_packets_out`
-- Frontend: `frontend_net_bytes_in`, `frontend_net_bytes_out`, `frontend_net_packets_in`, `frontend_net_packets_out`
-- AI: `ai_service_net_bytes_in`, `ai_service_net_bytes_out`, `ai_service_net_packets_in`, `ai_service_net_packets_out`
-
-선택 이유:
-- 로그인/추천 API 등 **Backend 특정 엔드포인트에만 과도한 요청**이 몰리는지, 정적 리소스/페이지 렌더링(Frontend)이나 모델 호출(AI) 쪽에 문제가 있는지, 원인을 빠르게 좁히기 위함입니다.
-- 단일 EC2 구조에서 네트워크는 공용 자원이기 때문에, 어느 서비스가 **네트워크 자원을 과도하게 점유해 다른 서비스의 응답 성능에 영향을 주는지**를 서비스 단위로 식별할 수 있습니다.
-
-### 3.6 Frontend / AI 서비스 관점에서의 지표 선택 이유 정리
-지표 수집 구조는 Backend·Frontend·AI가 공통이지만, **각 서비스가 담당하는 역할이 다르기 때문에 보는 이유도 약간씩 다릅니다.**
-
-- Frontend
-  - `frontend_process_status` / `frontend_health_status` / `frontend_memory_usage` / `frontend_restart_count` / `frontend_net_*`
-  - 선택 이유:
-    - 사용자가 가장 먼저 마주치는 계층이기 때문에, **페이지 로딩 실패·느림을 “Backend가 아닌 Frontend 문제”로 빠르게 분리**하기 위해 별도 지표를 둡니다.
-    - 정적 리소스/빌드 산출물 문제나, Next.js 렌더링 병목으로 인해 **메모리·재시작이 반복되는 패턴**을 잡기 위해 Frontend 전용 메모리/재시작 카운트를 봅니다.
-    - Frontend 네트워크 지표는, 이미지/정적 리소스 트래픽 폭주 등으로 인해 **Backend/AI까지 영향이 전파되기 전 단계에서 이상 징후를 포착**하기 위한 목적입니다.
-
-- AI 서비스
-  - `ai_service_process_status` / `ai_service_health_status` / `ai_service_memory_usage` / `ai_service_restart_count` / `ai_service_net_*`
-  - 선택 이유:
-    - AI는 추천/분류 등 **핵심 기능이지만, 장애 시 서비스 전체가 내려가기보다는 품질 저하로 나타나기 쉬운 계층**입니다.  
-      따라서 별도 헬스/프로세스/네트워크 지표로 “AI만 다운된 상태”를 식별해, 기능 degrade 전략(임시 fallback)을 검토할 수 있게 했습니다.
-    - 모델 로딩, Inference 과정에서 **메모리 사용량이 크고 변동폭이 커질 수 있기 때문에**, AI 전용 메모리/재시작/네트워크 지표를 묶어서 모니터링합니다.
-
-### 3.7 서비스별 상태 대시보드
-위에서 정의한 지표들은 CloudWatch 대시보드에서 **서비스 단위로 상태를 파악**할 수 있도록 구성했습니다.
-
-<img width="1200" height="300" alt="스크린샷 2026-01-28 19 55 06" src="https://github.com/user-attachments/assets/7545f141-a439-4ee5-8f84-34a43039a440" />
-
-<br>
-
-<img width="1200" height="300" alt="스크린샷 2026-01-28 19 54 38" src="https://github.com/user-attachments/assets/3aac076f-ad5a-4cc7-83bd-b8f19a184e4a" />
-
-<br>
-
-<img width="1200" height="300" alt="스크린샷 2026-01-28 19 55 21" src="https://github.com/user-attachments/assets/4dac214d-d5bb-46c8-bed3-25160681434c" />
-
----
-
-## 4. 알림 설계 (Discord)
-
-### 4.1 채널 전략
-- 알림 채널은 Discord로 통일하여, 운영자가 가장 자주 보는 공간에서 장애를 인지할 수 있도록 했습니다.
-- 배포/롤백 결과와 장애 알람은 서로 다른 채널로 분리해 가독성을 높입니다.
-
-### 4.2 주요 알림 시나리오
-- 서비스 다운
-  - 조건 예시: `*_process_status = 1` 또는 헬스 지표가 연속으로 실패
-  - 액션: Discord Critical 알림 → PM2 상태/로그 확인 → 필요 시 롤백
-
-- 품질 저하 (5xx 증가)
-  - 조건 예시: `backend_http_5xx_count`가 단위 시간 기준 임계값 이상(예: 1분 20건 이상) 지속
-  - 액션: 최근 배포 여부 확인, SLO 대시보드에서 가용성/오류율 확인, 외부 의존성 상태 점검
-
-- 트래픽 폭주/공격 의심
-  - 조건 예시: `backend_net_bytes_in` 및 패킷 수가 평상시 대비 비정상적으로 급증
-  - 액션: 로그인/인증/검색 등의 엔드포인트 로그 확인, 필요 시 방화벽/WAF 룰 검토
-
-### 4.3 인프라 / JVM Heap 알람
-- EC2 CPU 사용률
-  - 지표: `AWS/EC2` – `CPUUtilization`
-  - 알람:
-    - `ec2-cpu-high-warning`: 평균 80% 이상 (10분, 2회 평가)
-    - `ec2-cpu-high-critical`: 평균 90% 이상 (5분, 1회 평가)
-
-- EC2 CPU 크레딧 잔액 (t4g)
-  - 지표: `AWS/EC2` – `CPUCreditBalance`
-  - 알람:
-    - `ec2-cpu-credit-low-warning`: 최소 50 미만
-    - `ec2-cpu-credit-low-critical`: 최소 10 미만, `TreatMissingData=breaching`
-
-- 디스크 사용률
-  - 지표: `CWAgent` – `disk_used_percent`
-  - 알람:
-    - `ec2-disk-usage-high-warning`: 평균 85% 이상
-    - `ec2-disk-usage-high-critical`: 평균 95% 이상, `TreatMissingData=breaching`
-
-- Backend JVM Heap 사용률
-  - 지표: `ReFit/Infrastructure` – `backend_jvm_heap_usage_percent`
-  - 알람:
-    - `backend-jvm-heap-usage-high-warning`: 평균 85% 이상 (10분)
-    - `backend-jvm-heap-usage-high-critical`: 평균 95% 이상 (5분, `TreatMissingData=breaching`)
-
-배포/롤백 알림은 GitHub Actions 워크플로우(`cd.yml`, `rollback.yml`)에서 Discord Webhook으로 직접 전송합니다.
-
----
-
-## 5. 배포·롤백과 모니터링 연계
-
-### 5.1 배포 전·후 SLI/SLO 검증
-- 가용성/오류율/Error Budget 기준을 충족하는지 `.github/workflows/cd.yml`에서 배포 전·후 CloudWatch 메트릭을 조회해 검증합니다.
-- 배포 전:
-  - 최근 24시간 Error Budget 소진률이 임계값 이상이면 배포를 중단하거나, 경고 후 제한적으로 진행합니다.
-- 배포 후:
-  - 최근 5분 SLI를 기반으로 심각한 품질 저하가 감지되면 워크플로우를 실패 처리하고 롤백을 검토합니다.
-
-### 5.2 AWS CLI를 활용한 CloudWatch 연동 구조
-CloudWatch 메트릭 조회는 콘솔이 아니라 **AWS CLI를 표준 인터페이스**로 삼아 자동화했습니다.  
-이를 통해 GitHub Actions와 수동 운영(개발자 로컬 쉘)에서 동일한 방식으로 CloudWatch를 읽고, 같은 기준으로 판단할 수 있습니다.
-
-- **IAM 구성**
-  - EC2 인스턴스에는 CloudWatch에 메트릭을 쓰고 읽을 수 있는 역할을 부여했습니다.
-  - GitHub Actions에서는 OpenID Connect(OIDC) 기반 역할을 사용해, 워크플로우 안에서 `aws sts assume-role-with-web-identity`로 임시 크리덴셜을 받아 사용합니다.
-- **공통 CLI 설정**
-  - `aws configure set region ap-northeast-2` 로 리전을 고정하고, 모든 명령은 `ReFit/Infrastructure` 네임스페이스를 기준으로 합니다.
-  - 시간 범위와 집계 단위(Period)는 SLI/SLO 정의 문서와 동일하게 맞춰, “대시보드에 보이는 값”과 “CLI로 계산한 값”이 일치하도록 했습니다.
-
-#### 5.2.1 대표 메트릭 조회 패턴
-배포 파이프라인과 수동 점검에서는, CloudWatch의 `get-metric-statistics`, `get-metric-data` API를 AWS CLI로 호출해 메트릭을 가져오고 있습니다.  
-GitHub Actions에서는 이 결과 JSON을 파싱해 **5xx 비율, 가용성 등 SLI**를 계산하고, 기준치를 넘으면 워크플로우를 실패 처리합니다.
-
-### 5.2 롤백 결과 알림
-- `.github/workflows/rollback.yml`에서 EC2 백업 아티팩트를 복구한 뒤,
-  - 헬스체크 성공 시 “Rollback Successful”
-  - 실패 시 PM2 로그 일부와 함께 “Rollback Failed”
-  - 를 Discord에 전송합니다.
-
-이를 통해 “배포 기인 장애인지, 인프라/외부 의존성 장애인지”를 비교적 빠르게 구분할 수 있습니다.
-
-### 5.3 AWS CLI 기반 장애 대응 절차
-장애 알림(Discord) 수신 후에는, 콘솔에 의존하지 않고 **AWS CLI로 CloudWatch 상태를 정량적으로 확인**하는 것을 기본 원칙으로 삼습니다.
-
-1. **장애 유형 식별 (알람 → 메트릭 원본 확인)**
-   - Discord 알림에서 트리거된 알람의 메트릭 이름과 임계값을 확인합니다.
-   - 동일한 메트릭을 `aws cloudwatch get-metric-statistics` 또는 `get-metric-data`로 직접 조회해, 알람 시점 전후 10~30분 구간의 추세를 확인합니다.
-2. **관련 지표 교차 확인**
-   - 예: 5xx 증가 알림인 경우
-     - Backend의 `backend_http_5xx_count`, `backend_http_requests_count`, `backend_http_requests_time_max` 를 함께 조회해 “일시적 스파이크인지, 지연과 동반된 전반적 품질 저하인지”를 구분합니다.
-   - 예: 메모리/재시작 알림인 경우
-     - `backend_memory_usage` / `frontend_memory_usage` / `ai_service_memory_usage` 와 각 서비스의 `*_restart_count` 를 함께 확인해, **어느 계층에서 먼저 문제를 만들고 있는지**를 찾습니다.
-     - Backend의 경우에는 `backend_jvm_heap_usage_percent` 를 추가로 확인해, OOM 패턴인지 단순 트래픽 변동인지 판단합니다.
-3. **배포 영향 여부 판단**
-   - 같은 시간 구간에 대해 배포 이력(Discord 배포 알림, GitHub Actions 실행 로그)을 확인합니다.
-   - 배포 직후부터 메트릭이 악화되었다면 **배포 기인 장애**로 판단하고, 롤백 워크플로우 실행을 우선 검토합니다.
-4. **롤백 후 효과 검증**
-   - 롤백 완료 후, 같은 CLI 명령을 다시 실행해 동일 메트릭의 추세를 비교합니다.
-   - Backend 5xx·응답 시간뿐 아니라 Frontend/AI 메모리·재시작 횟수, 서비스별 네트워크 트래픽이 롤백 전보다 명확하게 안정되었는지 수치로 확인합니다.
-5. **사후 리뷰**
-   - 장애 시 사용한 CLI 쿼리, 실제 수치, 최종 조치 내용을 장애 리포트에 기록하고,
-   - 필요 시 CloudWatch Alarm 임계값 또는 지표 구성을 조정해, **다음 장애에서 더 빠르게·더 정확하게 감지**할 수 있도록 피드백 루프를 만듭니다.
-
----
-
-## 6. 운영 가이드
-
-- 장애 발생 시 확인 순서
-  1. 서비스/헬스 상태 지표로 “살아있는지” 확인
-  2. 메모리/재시작/5xx/네트워크 지표로 징후와 원인 후보 좁히기
-  3. 최근 배포/롤백 알림(Discord)과 SLO 대시보드로 배포 영향 여부 판단
-  4. 필요 시 롤백 워크플로우 실행 및 후속 모니터링
+## 1. 문서 개요
+
+본 문서는 Re:Fit 서비스의 **AWS CloudWatch 기반 인프라·서비스 모니터링 및 알람 정책**을 정리한 공식 문서입니다.  
+CloudWatch 대시보드에서 모니터링하는 주요 지표와, 실제로 Pager/Discord 알림을 발생시키는 필수 알람들을 일관된 기준으로 문서화하여, 누구나 빠르게 장애 상황을 이해하고 적절한 대응을 할 수 있도록 하는 것을 목표로 합니다.
+
+## 2. 인프라 및 모니터링 구성 요약
+
+- **인프라 구성**
+  - **EC2 단일 인스턴스**
+    - Frontend / Backend / AI 서비스 컨테이너가 동일 EC2 인스턴스 위에서 동작
+  - **RDS (PostgreSQL)**
+    - 단일 PostgreSQL RDS 인스턴스 사용 (예: `db.t4g.small`, 메모리 2 GiB, 스토리지 20 GiB 수준)
+  - **CloudWatch Agent**
+    - EC2 OS 레벨 메트릭(`mem_used_percent`, `disk_used_percent` 등) 수집
+
+- **모니터링/알람 경로**
+  - CloudWatch Dashboard
+    - 서비스·인프라 상태를 실시간으로 시각화
+  - CloudWatch Alarm
+    - **필수 알람만 최소한으로 구성**
+    - **Alarm → SNS Topic(`refit-infrastructure-alerts`) → Lambda(`refit-discord-notifier`) → Discord Webhook** 경로로 알림 전송
+  - Prometheus / Alertmanager
+    - 별도의 SLI/SLO 기반 모니터링 (본 문서 범위 밖)
+
+
+## 3. CloudWatch 대시보드 구성
+
+### 3.1 대시보드 목록
+
+| 대시보드 이름             | 목적                                | 주요 모니터링 대상                    |
+|--------------------------|-------------------------------------|----------------------------------------|
+| `ReFit-Infra-Overview`  | 인프라 전체 상태 개요               | EC2 상태, OS 메모리/디스크, RDS 자원   |
+| `ReFit-Backend`         | Backend 서비스 상태·성능 모니터링   | HTTP 요청량/오류, 지연, DB 풀, JVM    |
+| `ReFit-Frontend`        | Frontend 서비스 및 Web Vitals       | 프로세스 상태, LCP/FCP/CLS/INP        |
+| `ReFit-AI`              | AI(이력서 분석 등) 기능 모니터링    | 성공률, 지연, 요청량, AI 프로세스 상태 |
+| `ReFit-Access`          | 접근 로그 기반 트래픽/에러 모니터링 | Caddy Logs에서 추출한 HTTP 로그       |
+
+각 대시보드는 CloudWatch Metric 및 Logs Insights 쿼리를 사용하여 상태를 시각화하며,  
+대시보드 자체는 알람을 발생시키지 않고, **장애 상황에서 원인 분석과 추세 파악을 돕는 보조 도구**로 사용합니다.
+
+### 3.2 대시보드별 주요 지표
+
+#### 3.2.1 `ReFit-Infra-Overview`
+
+- **EC2 상태**
+  - `AWS/EC2 - StatusCheckFailed`
+  - `AWS/EC2 - CPUUtilization`
+  - `AWS/EC2 - NetworkIn / NetworkOut`, `NetworkPacketsIn / NetworkPacketsOut`
+- **호스트 자원 (CloudWatch Agent)**
+  - `CWAgent - mem_used_percent`
+  - `CWAgent - disk_used_percent` (루트 디스크 `/`)
+- **RDS 자원**
+  - `AWS/RDS - CPUUtilization`
+  - `AWS/RDS - FreeableMemory`
+  - `AWS/RDS - DatabaseConnections`
+  - `AWS/RDS - FreeStorageSpace`, `ReadIOPS`, `WriteIOPS`, `ReadLatency`, `WriteLatency`
+
+#### 3.2.2 `ReFit-Backend`
+
+- **HTTP 품질**
+  - `ReFit/Infrastructure - backend_http_requests_count`, `backend_http_5xx_count`
+  - `ReFit/Infrastructure - backend_http_latency_avg_ms`, `backend_http_requests_time_max`
+  - `ReFit/Infrastructure - backend_http_requests_active`
+- **DB 커넥션 풀(Hikari)**
+  - `ReFit/Infrastructure - backend_db_active_connections`, `backend_db_max_connections`
+  - `ReFit/Infrastructure - backend_db_pending_connections`, `backend_db_timeout_count`
+  - `ReFit/Infrastructure - backend_db_connection_acquire_time_max`
+- **JVM 및 프로세스 상태**
+  - `ReFit/Infrastructure - backend_process_status`, `backend_health_status`, `backend_restart_count`
+  - `ReFit/Infrastructure - backend_jvm_heap_used_mb`, `backend_jvm_heap_max_mb`, `backend_jvm_gc_time_total`
+  - `ReFit/Infrastructure - backend_jvm_threads_live`
+
+#### 3.2.3 `ReFit-Frontend`
+
+- **프로세스/자원**
+  - `ReFit/Infrastructure - frontend_process_status`, `frontend_health_status`, `frontend_restart_count`
+  - `ReFit/Infrastructure - frontend_memory_usage`
+  - `ReFit/Infrastructure - frontend_net_bytes_in/out`, `frontend_net_packets_in/out`
+- **Web Vitals**
+  - `ReFit/Frontend - LCP`, `FCP`, `CLS`, `INP` (페이지·Rating 별)
+
+#### 3.2.4 `ReFit-AI`
+
+- **AI 서비스 상태**
+  - `ReFit/Infrastructure - ai_service_process_status`, `ai_service_health_status`, `ai_service_restart_count`
+  - `ReFit/Infrastructure - ai_service_memory_usage`, `ai_service_net_bytes_in/out`, `ai_service_net_packets_in/out`
+- **기능 품질 (이력서 분석 등)**
+  - `ReFit/AI - DocumentAnalysisSuccessRate`
+  - `ReFit/AI - DocumentAnalysisLatency`
+  - `ReFit/AI - RequestCount`, `DocumentAnalysisRequestCount (성공/실패)`
+
+#### 3.2.5 `ReFit-Access`
+
+- **Access 로그 기반 지표 (Caddy Logs)**
+  - 상태 코드 분포, 시간대별 에러율, RPS 추이
+  - 엔드포인트별 응답 시간 분포 및 상위 느린 엔드포인트
+  - 요청 수가 많은 IP (잠재적인 공격/봇 탐지)
+
+## 4. CloudWatch 알람 정책 개요
+
+### 4.1 알람 설계 원칙
+
+- **최소 알람 원칙**
+  - 실제로 야간 Pager 또는 긴급 대응이 필요한 이벤트만 CloudWatch Alarm으로 구성합니다.
+  - Web Vitals, Access 로그 기반 SLO 등은 별도 대시보드/Prometheus 경고로 관리하고, CloudWatch 알람에서는 제외합니다.
+- **자원 사용률 기준**
+  - CPU/메모리/디스크/스토리지는 **“사용률 90% 이상” 또는 “자유 용량 10% 이하”** 수준에서 알람을 발생시킵니다.
+  - 이는 단기적인 스파이크가 아니라, 실제 장애로 이어질 가능성이 높은 구간만 감지하기 위함입니다.
+- **에러/지연 기준**
+  - HTTP 5xx, DB 타임아웃, AI 실패율·지연 등은 **사용자 체감 장애 수준**에 초점을 맞춰 임계값을 설정합니다.
+  - 한두 건의 일시적인 오류가 아니라, **일정 기간 동안 반복되는 상태**일 때만 알람을 발생시킵니다.
+- **프로세스/헬스 기준**
+  - 프로세스 다운, 헬스 체크 비정상, 재시작 루프 등은 **서비스 생존 여부**와 직접 연결되므로 민감하게 감지합니다.
+
+### 4.2 알람 흐름
+
+- **CloudWatch Alarm**
+  - 각 알람은 조건을 만족하면 SNS Topic `refit-infrastructure-alerts` 로 메시지를 발행합니다.
+- **SNS → Lambda(`refit-discord-notifier`)**
+  - Lambda는 SNS 이벤트에 포함된 CloudWatch Alarm 정보를 파싱하여 Discord Webhook에 Embed 형태로 전송합니다.
+  - Discord 메시지의 Description에는 다음 정보가 포함됩니다.
+    - CloudWatch `NewStateReason` (어떤 메트릭이 어떻게 임계를 넘었는지)
+    - CloudWatch `AlarmDescription` (한글로 작성된 원인·조치 요약, 줄바꿈 포함)
+- **Discord**
+  - 운영자가 가장 먼저 확인하는 알림 채널로 사용합니다.
+  - 제목: `[ALARM] {AlarmName}` / `[OK] {AlarmName}`
+  - 본문: NewStateReason + 알람 설명(원인/조치)
+
+## 5. 알람 상세 목록
+
+### 5.1 인프라 자원 알람 (EC2 / 호스트 / RDS)
+
+| 알람 이름                          | 카테고리      | 메트릭/표현식                                                                 | 조건 (요약)                            |
+|-----------------------------------|---------------|------------------------------------------------------------------------------|----------------------------------------|
+| `REFIT-EC2-Instance-Down`        | EC2 상태      | `AWS/EC2 - StatusCheckFailed`                                               | 1분 간격, 2회 연속 `>= 1`             |
+| `REFIT-EC2-High-CPU`             | EC2 CPU       | `AWS/EC2 - CPUUtilization`                                                  | 5분 간격, 3회 연속 `>= 90%`           |
+| `REFIT-Host-Memory-High`         | 호스트 메모리 | `CWAgent - mem_used_percent`                                                | 5분 간격, 3회 연속 `>= 90%`           |
+| `REFIT-Host-Disk-Usage-High`     | 호스트 디스크 | `CWAgent - disk_used_percent`                                               | 1시간 간격, 1회 `>= 90%`              |
+| `REFIT-RDS-High-CPU`             | RDS CPU       | `AWS/RDS - CPUUtilization`                                                  | 5분 간격, 3회 연속 `>= 90%`           |
+| `REFIT-RDS-Low-Memory`           | RDS 메모리    | Metric Math: `100 * (1 - FreeableMemory / 2GiB)`                             | 5분 간격, 3회 연속 `>= 90%`           |
+| `REFIT-RDS-Low-Storage`          | RDS 스토리지  | Metric Math: `100 * (1 - FreeStorageSpace / 20GiB)`                          | 1시간 간격, 1회 `>= 90%`              |
+| `REFIT-RDS-Too-Many-Connections` | RDS 커넥션    | `AWS/RDS - DatabaseConnections`                                             | 5분 간격, 3회 연속 `>= 80`            |
+
+각 알람의 설명(`AlarmDescription`)에는 다음과 같은 형태의 조치 가이드가 포함되어 Discord로 전송됩니다.
+
+- 예시: `REFIT-RDS-Too-Many-Connections`  
+  - 설명 1줄차: `RDS DB 연결 수 임계값 이상 (풀 고갈 위험)`  
+  - 설명 2줄차: `앱 커넥션 풀 설정·RDS max_connections 확인, 누수 여부 점검 필요`
+
+### 5.2 서비스 생존/헬스 알람 (Frontend / Backend / AI)
+
+| 알람 이름                       | 카테고리        | 메트릭                             | 조건 (요약)                 |
+|--------------------------------|-----------------|------------------------------------|-----------------------------|
+| `REFIT-FE-Process-Down`       | Frontend 다운   | `frontend_process_status`          | 1분 간격, 1회 `>= 1`       |
+| `REFIT-BE-Process-Down`       | Backend 다운    | `backend_process_status`           | 1분 간격, 1회 `>= 1`       |
+| `REFIT-AI-Process-Down`       | AI 다운         | `ai_service_process_status`        | 1분 간격, 1회 `>= 1`       |
+| `REFIT-BE-Health-Unhealthy`   | Backend 헬스    | `backend_health_status`            | 2분 간격, 2회 `>= 1`       |
+| `REFIT-AI-Health-Unhealthy`   | AI 헬스         | `ai_service_health_status`         | 2분 간격, 2회 `>= 1`       |
+| `REFIT-BE-Restart-Loop`       | Backend 재시작  | Metric Math: `Δ backend_restart_count (5분)` | 5분 간 증가분 `>= 5`       |
+| `REFIT-AI-Restart-Loop`       | AI 재시작       | Metric Math: `Δ ai_service_restart_count (5분)` | 5분 간 증가분 `>= 5`       |
+
+설명 예시는 다음과 같습니다.
+
+- `Backend 프로세스 다운 (API 중단)`  
+  `로그·최근 배포 확인, 롤백·재시작·자원 증설 검토 필요`
+- `Backend 재시작 루프 (Crash Loop 의심)`  
+  `재시작 직전 로그·최근 설정/배포 점검 필요`
+
+### 5.3 Backend HTTP 품질 및 DB 풀 알람
+
+| 알람 이름                     | 카테고리      | 메트릭                          | 조건 (요약)                            |
+|------------------------------|---------------|----------------------------------|----------------------------------------|
+| `REFIT-BE-High-5xx-Count`   | HTTP 오류     | `backend_http_5xx_count`        | 5분 간격, 3회 연속 합 `>= 10`         |
+| `REFIT-BE-High-Latency`     | HTTP 지연     | `backend_http_latency_avg_ms`   | 5분 간격, 3회 연속 평균 `>= 2000ms`   |
+| `REFIT-DB-Pool-Near-Exhaustion` | DB 풀 사용량 | `backend_db_active_connections` | 5분 간격, 3회 연속 Max `>= 40`        |
+| `REFIT-DB-Pool-Timeouts`    | DB 풀 타임아웃 | `backend_db_timeout_count`      | 5분 간격, 2회 연속 합 `>= 3`          |
+| `REFIT-JVM-Heap-High`       | JVM Heap      | `backend_jvm_heap_used_mb`      | 5분 간격, 3회 연속 Max `>= 2048MB`    |
+
+설명 예시:
+
+- `Backend 5xx 다량 발생 (서버 오류)`  
+  `최근 배포·에러 로그 확인, 롤백 또는 장애조치 필요`
+- `DB 커넥션 풀 거의 고갈 (풀 포화)`  
+  `Active/Pending·느린 쿼리 확인, 쿼리 최적화 또는 풀 크기 조정 필요`
+- `DB 커넥션 타임아웃 반복 (풀/RDS 병목)`  
+  `풀·RDS CPU/IO 확인, 트래픽·쿼리 조절 또는 스케일업 필요`
+
+### 5.4 AI 기능 품질 알람 (이력서 분석)
+
+| 알람 이름                                 | 카테고리     | 메트릭                          | 조건 (요약)                             |
+|------------------------------------------|--------------|----------------------------------|-----------------------------------------|
+| `REFIT-AI-DocAnalysis-Low-Success-Rate`  | 성공률 저하  | `DocumentAnalysisSuccessRate`    | 5분 간격, 3회 연속 평균 `<= 95%`       |
+| `REFIT-AI-DocAnalysis-High-Latency`      | 지연 증가    | `DocumentAnalysisLatency`        | 5분 간격, 3회 연속 평균 `>= 5초`       |
+
+설명 예시:
+
+- `AI 이력서 분석 성공률 저하 (기능 장애)`  
+  `실패 요청·에러 로그 확인, 모델/입력/의존성 점검 필요`
+- `AI 이력서 분석 지연 (성능 저하)`  
+  `레이턴시·자원 지표 확인, 스케일업·캐싱 검토 필요`
+
+## 6. Discord 알림 포맷
+
+### 6.1 메시지 구조
+
+- **제목(Title)**
+  - `[ALARM] {AlarmName}`
+  - `[OK] {AlarmName}`
+- **본문(Description)**
+  - 1줄차: CloudWatch `NewStateReason`  
+    - 예: `Threshold Crossed: 3 out of the last 3 datapoints [...] were greater than or equal to the threshold (80.0)`  
+  - 2줄차 이후: CloudWatch `AlarmDescription` (한국어 설명, 줄바꿈 포함)  
+    - 예:  
+      - `RDS DB 연결 수 임계값 이상 (풀 고갈 위험)`  
+      - `앱 커넥션 풀 설정·RDS max_connections 확인, 누수 여부 점검 필요`
+- **기타 필드**
+  - `State`: `ALARM` 또는 `OK`
+  - `Timestamp`: SNS 이벤트 타임스탬프
+
+### 6.2 운영자가 보는 관점
+
+운영자는 Discord 알림에서 다음 순서로 상황을 파악할 수 있습니다.
+
+- 제목: **어떤 알람이 울렸는지** (예: `REFIT-RDS-Too-Many-Connections`)
+- NewStateReason: **어떤 메트릭이 어떤 임계값을 넘었는지**
+- AlarmDescription:
+  - 1줄: **무슨 종류의 문제인지 / 위험 요약**
+  - 2줄: **가장 먼저 해야 할 조치**
+
+이 구조를 통해 장애 유형을 빠르게 식별하고, CloudWatch 콘솔이나 대시보드로 진입하기 전에 1차 조치를 시작할 수 있습니다.
+
+## 7. 운영 및 튜닝 가이드
+
+### 7.1 알람 임계값 튜닝
+
+- 트래픽 패턴, 장애 이력에 따라 다음 항목들은 운영 중 조정 가능합니다.
+  - HTTP 5xx 임계값 (`REFIT-BE-High-5xx-Count`)
+  - 평균 응답 지연 기준 (`REFIT-BE-High-Latency`, `REFIT-AI-DocAnalysis-High-Latency`)
+  - DB 풀 임계값 (`REFIT-DB-Pool-Near-Exhaustion`, `REFIT-DB-Pool-Timeouts`)
+- 조정 시 원칙
+  - **짧은 기간에 너무 자주 울리면** 임계값을 상향하거나 Evaluation Period를 늘립니다.
+  - **실제 장애가 발생했는데도 울리지 않으면** 임계값을 하향하거나 Evaluation Period를 줄입니다.
+
+### 7.2 신규 알람 추가 시 가이드
+
+- 다음 기준을 모두 만족하는 경우에만 CloudWatch Alarm으로 추가하는 것을 권장합니다.
+  - 서비스 가용성이나 사용자 경험에 **직접적인 영향**을 주는 지표
+  - **수정/튜닝이 가능한 원인**과 **명확한 대응 액션**이 있는 지표
+  - Prometheus/다른 시스템과 중복되지 않는 CloudWatch에서 보는 것이 더 자연스러운 지표
+- 알람 추가 시에는 반드시 다음을 함께 정의합니다.
+  - 알람 이름 규칙: `REFIT-{영역}-{의미 있는 이름}` (예: `REFIT-BE-Queue-Depth-High`)
+  - AlarmDescription:  
+    - 1줄: 요약 + 원인 (괄호)  
+    - 2줄: 가장 먼저 할 조치 + `필요`
+
+이 문서를 기준으로, CloudWatch 대시보드와 알람을 지속적으로 개선·정비하여  
+Re:Fit 서비스의 안정성과 가시성을 높이는 것을 목표로 합니다.
