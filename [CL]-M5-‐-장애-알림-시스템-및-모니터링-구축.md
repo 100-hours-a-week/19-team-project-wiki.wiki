@@ -1,35 +1,82 @@
-## 1. 문서 개요
+## 1. 개요
 
-본 문서는 Re:Fit 서비스의 **AWS CloudWatch 기반 인프라·서비스 모니터링 및 알람 정책**을 정리한 공식 문서입니다.  
-CloudWatch 대시보드에서 모니터링하는 주요 지표와 실제로 Discord 알림을 발생시키는 필수 알람들을 일관된 기준으로 문서화하여 
-누구나 빠르게 장애 상황을 이해하고 적절한 대응을 할 수 있도록 하는 것을 목표로 합니다.
+### 1.1 목적
+
+본 문서는 Re:Fit 서비스의 **장애 알림 시스템 및 모니터링 체계**를 공식적으로 정리한 문서입니다.  
+**AWS CloudWatch를 기반**으로 인프라·애플리케이션 지표를 수집하고, **CloudWatch Alarm과 Discord 알림**을 통해 **장애 징후를 조기에 인지**할 수 있도록 한 구성을 설명합니다.  
+
+### 1.2 시스템 환경
+
+- **인프라**
+  - 단일 EC2 인스턴스 위에서 **Frontend / Backend / AI 서비스**가 컨테이너 형태로 동작합니다.
+  - 단일 PostgreSQL RDS 인스턴스를 사용합니다.
+  - EC2에는 CloudWatch Agent가 설치되어 OS 레벨(메모리·디스크 등) 메트릭을 수집합니다.
+- **서비스 구성**
+  - Backend: Spring Boot 기반 REST API (Actuator를 통한 헬스·메트릭 노출)
+  - Frontend: Next.js 기반 웹 프론트엔드 (PM2 Cluster 모드)
+  - AI: FastAPI 기반 AI 서비스 (Uvicorn)
+- **공통 컴포넌트**
+  - 프로세스 관리: PM2
+  - 리버스 프록시: Caddy
+  - 배포/롤백: GitHub Actions 기반 파이프라인 및 롤백 워크플로우
+
+### 1.3 모니터링·알림 목표
+
+단일 인스턴스 구조에서는 CPU, 메모리, 디스크, 네트워크, DB 중 하나만 문제가 발생하더라도 전체 서비스 장애로 이어질 수 있습니다.  
+또한, **초기에는 로그 위주의 사후 분석에 의존**하여 장애를 **“발생 후”**에야 인지하는 경우가 많았습니다.
+
+이를 개선하기 위해 모니터링·알림 체계는 다음을 목표로 설계되었습니다.
+
+- 인프라와 애플리케이션의 **핵심 지표를 CloudWatch로 수집**하여, 장애 징후를 수치로 파악할 수 있도록 합니다.
+- **CloudWatch Alarm → SNS → Lambda → Discord** 경로를 통해, 장애 징후가 감지되면 즉시 알림을 발송합니다.
+- 알람 설명에 **원인 후보와 1차 조치 방향**을 포함하여, 알람만 보고도 최소한의 대응을 시작할 수 있도록 합니다.
 
 <br>
 
 ## 2. 인프라 및 모니터링 구성 요약
 
-- **인프라 구성**
-  - **EC2 단일 인스턴스**
-    - Frontend / Backend / AI 서비스 컨테이너가 동일 EC2 인스턴스 위에서 동작
-  - **RDS (PostgreSQL)**
-    - 단일 PostgreSQL RDS 인스턴스 사용 (예: `db.t4g.small`, 메모리 2 GiB, 스토리지 20 GiB 수준)
-  - **CloudWatch Agent**
-    - EC2 OS 레벨 메트릭(`mem_used_percent`, `disk_used_percent` 등) 수집
+### 2.1 인프라 구성
 
-- **모니터링/알람 경로**
-  - CloudWatch Dashboard
-    - 서비스·인프라 상태를 실시간으로 시각화
-  - CloudWatch Alarm
-    - **필수 알람만 최소한으로 구성**
-    - **Alarm → SNS Topic(`refit-infrastructure-alerts`) → Lambda(`refit-discord-notifier`) → Discord Webhook** 경로로 알림 전송
-  - Prometheus / Alertmanager
-    - 별도의 SLI/SLO 기반 모니터링 (본 문서 범위 밖)
+- **EC2 단일 인스턴스**
+  - Frontend / Backend / AI 서비스 컨테이너가 동일 EC2 인스턴스 위에서 동작합니다.
+- **RDS (PostgreSQL)**
+  - 단일 PostgreSQL RDS 인스턴스를 사용합니다 (예: `db.t4g.small`, 메모리 2 GiB, 스토리지 20 GiB 수준).
+- **CloudWatch Agent**
+  - EC2 OS 레벨 메트릭(`mem_used_percent`, `disk_used_percent` 등)을 CloudWatch로 전송합니다.
+
+### 2.2 모니터링·알람 경로
+
+- **CloudWatch Dashboard**
+  - 인프라·서비스·애플리케이션 상태를 실시간으로 시각화합니다.
+- **CloudWatch Alarm**
+  - 최소한의 필수 알람만 구성하여 장애·성능 저하 상황을 감지합니다.
+  - **Alarm → SNS Topic → Lambda(`refit-discord-notifier`) → Discord Webhook** 경로로 알림이 전달됩니다.
+- **Alertmanager**
+  - 별도의 SLI/SLO 기반 모니터링을 수행하며, 본 문서에서는 CloudWatch 중심 구성을 다룹니다.
+
+### 2.3 모니터링 범위
+
+현재 모니터링 체계는 다음 네 가지 관점에서 지표를 수집·활용합니다.
+
+- **인프라 레벨**
+  - EC2 CPU, 메모리, 디스크, 네트워크 (CloudWatch 기본 메트릭 및 CloudWatch Agent 기준)
+- **서비스/프로세스 레벨**
+  - PM2 프로세스 상태, 헬스 체크, 서비스별 메모리 사용량, 재시작 횟수, 리버스 프록시(Caddy) 상태
+- **애플리케이션 레벨 (Backend 중심)**
+  - HTTP 요청량/지연, 5xx 오류, JVM Heap/GC, DB 커넥션 풀 상태(HikariCP)
+- **네트워크 레벨**
+  - Backend/Frontend/AI 서비스(포트)별 트래픽량 및 패킷 수
+
+이 네 가지 레벨의 지표를 조합하여, **“서비스가 살아 있는지”, “어느 계층에서 먼저 병목·장애 징후가 나타나는지”**를 단계적으로 파악할 수 있도록 설계하였습니다.
 
 <br>
 
 ## 3. CloudWatch 대시보드 구성
 
 ### 3.1 대시보드 목록
+<p>
+  <img width="1000" height="300" alt="스크린샷 2026-02-05 23 05 34" src="https://github.com/user-attachments/assets/3d4819b7-2043-4ea5-a7b6-402391accb08" />
+</p>
 
 | 대시보드 이름             | 목적                                | 주요 모니터링 대상                    |
 |--------------------------|-------------------------------------|----------------------------------------|
@@ -42,9 +89,15 @@ CloudWatch 대시보드에서 모니터링하는 주요 지표와 실제로 Disc
 각 대시보드는 CloudWatch Metric 및 Logs Insights 쿼리를 사용하여 상태를 시각화하며,  
 대시보드 자체는 알람을 발생시키지 않고, **장애 상황에서 원인 분석과 추세 파악을 돕는 보조 도구**로 사용합니다.
 
+
 ### 3.2 대시보드별 주요 지표
 
 #### 3.2.1 `ReFit-Infra-Overview`
+
+<p>
+  <img width="1000" height="400" alt="스크린샷 2026-02-05 23 09 07" src="https://github.com/user-attachments/assets/9c5946aa-da5a-4488-8a21-a7f28b5bd858" />
+  <img width="1000" height="200" alt="스크린샷 2026-02-05 23 10 27" src="https://github.com/user-attachments/assets/cd8d80f2-2c10-4296-bd42-a81a540c976c" />
+</p>
 
 - **EC2 상태**
   - `AWS/EC2 - StatusCheckFailed`
@@ -61,6 +114,13 @@ CloudWatch 대시보드에서 모니터링하는 주요 지표와 실제로 Disc
 
 #### 3.2.2 `ReFit-Backend`
 
+<p>
+  <img width="1000" height="350" alt="스크린샷 2026-02-05 23 12 21" src="https://github.com/user-attachments/assets/53294d1b-397c-4a2d-983e-2fb8f94aa105" />
+  <img width="1000" height="300" alt="스크린샷 2026-02-05 23 12 51" src="https://github.com/user-attachments/assets/41b0ef44-27e9-4230-bc28-005dbed56970" />
+  <img width="1000" height="300" alt="스크린샷 2026-02-05 23 13 16" src="https://github.com/user-attachments/assets/00a8ef58-47f5-46eb-bc86-8395886c6a5c" />
+  <img width="1000" height="130" alt="스크린샷 2026-02-05 23 13 35" src="https://github.com/user-attachments/assets/3960c1cf-5f01-4f1e-8365-47875fc8b690" />
+</p>
+
 - **HTTP 품질**
   - `ReFit/Infrastructure - backend_http_requests_count`, `backend_http_5xx_count`
   - `ReFit/Infrastructure - backend_http_latency_avg_ms`, `backend_http_requests_time_max`
@@ -76,6 +136,12 @@ CloudWatch 대시보드에서 모니터링하는 주요 지표와 실제로 Disc
 
 #### 3.2.3 `ReFit-Frontend`
 
+<p>
+  <img width="1000" height="350" alt="스크린샷 2026-02-05 23 15 59" src="https://github.com/user-attachments/assets/c7f4b78e-eb76-466b-9663-a5c1762d46f7" />
+  <img width="1000" height="250" alt="스크린샷 2026-02-05 23 16 37" src="https://github.com/user-attachments/assets/4e327e1d-e01d-44c8-8d85-9fa7d0b7f8f0" />
+  <img width="1000" height="280" alt="스크린샷 2026-02-05 23 16 59" src="https://github.com/user-attachments/assets/383986fd-f21c-4be2-a3ba-679f250ca7dc" />
+</p>
+
 - **프로세스/자원**
   - `ReFit/Infrastructure - frontend_process_status`, `frontend_health_status`, `frontend_restart_count`
   - `ReFit/Infrastructure - frontend_memory_usage`
@@ -84,6 +150,11 @@ CloudWatch 대시보드에서 모니터링하는 주요 지표와 실제로 Disc
   - `ReFit/Frontend - LCP`, `FCP`, `CLS`, `INP` (페이지·Rating 별)
 
 #### 3.2.4 `ReFit-AI`
+
+<p>
+  <img width="1000" height="350" alt="스크린샷 2026-02-05 23 20 36" src="https://github.com/user-attachments/assets/529c95e8-dac5-4a59-94a8-154d9e6c6d8c" />
+  <img width="1000" height="290" alt="스크린샷 2026-02-05 23 21 24" src="https://github.com/user-attachments/assets/d1f02757-f3f4-45c6-9cb4-1043225ed85f" />
+</p>
 
 - **AI 서비스 상태**
   - `ReFit/Infrastructure - ai_service_process_status`, `ai_service_health_status`, `ai_service_restart_count`
@@ -94,6 +165,12 @@ CloudWatch 대시보드에서 모니터링하는 주요 지표와 실제로 Disc
   - `ReFit/AI - RequestCount`, `DocumentAnalysisRequestCount (성공/실패)`
 
 #### 3.2.5 `ReFit-Access`
+
+<p>
+  <img width="1000" height="190" alt="스크린샷 2026-02-05 23 22 53" src="https://github.com/user-attachments/assets/b7861561-a896-4f79-87bd-4e427e976f8b" />
+  <img width="1000" height="250" alt="스크린샷 2026-02-05 23 23 21" src="https://github.com/user-attachments/assets/559409e6-48ff-418d-9d0c-2bd0ea1ea554" />
+
+</p>
 
 - **Access 로그 기반 지표 (Caddy Logs)**
   - 상태 코드 분포, 시간대별 에러율, RPS 추이
@@ -107,26 +184,31 @@ CloudWatch 대시보드에서 모니터링하는 주요 지표와 실제로 Disc
 ### 4.1 알람 설계 원칙
 
 - **최소 알람 원칙**
-  - 실제로 야간 Pager 또는 긴급 대응이 필요한 이벤트만 CloudWatch Alarm으로 구성합니다.
-  - Web Vitals, Access 로그 기반 SLO 등은 별도 대시보드/Prometheus 경고로 관리하고, CloudWatch 알람에서는 제외합니다.
+  - 실제로 야간 호출(Pager) 또는 긴급 대응이 필요한 이벤트만 CloudWatch Alarm으로 구성합니다.
+  - Web Vitals, Access 로그 기반 SLO 등은 별도 대시보드/Prometheus 경고로 관리하며, CloudWatch 알람에서는 제외합니다.
 - **자원 사용률 기준**
-  - CPU/메모리/디스크/스토리지는 **“사용률 90% 이상” 또는 “자유 용량 10% 이하”** 수준에서 알람을 발생시킵니다.
+  - CPU/메모리/디스크/스토리지는 **“사용률 90% 이상” 또는 “자유 용량 10% 이하”** 수준에서 알람을 발생시키도록 설정합니다.
   - 이는 단기적인 스파이크가 아니라, 실제 장애로 이어질 가능성이 높은 구간만 감지하기 위함입니다.
 - **에러/지연 기준**
   - HTTP 5xx, DB 타임아웃, AI 실패율·지연 등은 **사용자 체감 장애 수준**에 초점을 맞춰 임계값을 설정합니다.
-  - 한두 건의 일시적인 오류가 아니라, **일정 기간 동안 반복되는 상태**일 때만 알람을 발생시킵니다.
+  - 한두 건의 일시적인 오류가 아니라, **일정 기간 동안 반복되는 상태**일 때만 알람을 발생시키도록 구성합니다.
 - **프로세스/헬스 기준**
-  - 프로세스 다운, 헬스 체크 비정상, 재시작 루프 등은 **서비스 생존 여부**와 직접 연결되므로 민감하게 감지합니다.
+  - 프로세스 다운, 헬스 체크 비정상, 재시작 루프 등은 **서비스 생존 여부**와 직접적으로 연결되므로 민감하게 감지합니다.
 
 ### 4.2 알람 흐름
 
+<p>
+  <img width="1000" height="280" alt="스크린샷 2026-02-05 23 29 26" src="https://github.com/user-attachments/assets/33c7024e-4785-4ff9-a415-617aa6e7c633" />
+  <img width="1000" height="500" alt="스크린샷 2026-02-05 23 30 49" src="https://github.com/user-attachments/assets/d35f9708-283e-4f6c-84cc-f2ec5994e7fc" />
+</p>
+
 - **CloudWatch Alarm**
-  - 각 알람은 조건을 만족하면 SNS Topic `refit-infrastructure-alerts` 로 메시지를 발행합니다.
+  - 각 알람은 조건을 만족하면 SNS Topic으로 메시지를 발행합니다.
 - **SNS → Lambda(`refit-discord-notifier`)**
   - Lambda는 SNS 이벤트에 포함된 CloudWatch Alarm 정보를 파싱하여 Discord Webhook에 Embed 형태로 전송합니다.
   - Discord 메시지의 Description에는 다음 정보가 포함됩니다.
     - CloudWatch `NewStateReason` (어떤 메트릭이 어떻게 임계를 넘었는지)
-    - CloudWatch `AlarmDescription` (한글로 작성된 원인·조치 요약, 줄바꿈 포함)
+    - CloudWatch `AlarmDescription` (한국어로 작성된 원인·조치 요약, 줄바꿈 포함)
 - **Discord**
   - 운영자가 가장 먼저 확인하는 알림 채널로 사용합니다.
   - 제목: `[ALARM] {AlarmName}` / `[OK] {AlarmName}`
@@ -152,8 +234,8 @@ CloudWatch 대시보드에서 모니터링하는 주요 지표와 실제로 Disc
 각 알람의 설명(`AlarmDescription`)에는 다음과 같은 형태의 조치 가이드가 포함되어 Discord로 전송됩니다.
 
 - 예시: `REFIT-RDS-Too-Many-Connections`  
-  - 설명 1줄차: `RDS DB 연결 수 임계값 이상 (풀 고갈 위험)`  
-  - 설명 2줄차: `앱 커넥션 풀 설정·RDS max_connections 확인, 누수 여부 점검 필요`
+  - 1줄차: `RDS DB 연결 수 임계값 이상 (풀 고갈 위험)`  
+  - 2줄차: `앱 커넥션 풀 설정·RDS max_connections 확인, 누수 여부 점검 필요`
 
 ### 5.2 서비스 생존/헬스 알람 (Frontend / Backend / AI)
 
@@ -212,6 +294,10 @@ CloudWatch 대시보드에서 모니터링하는 주요 지표와 실제로 Disc
 ## 6. Discord 알림 포맷
 
 ### 6.1 메시지 구조
+
+<p>
+  <img width="500" height="220" alt="스크린샷 2026-02-05 23 34 09" src="https://github.com/user-attachments/assets/b2956e2d-0832-43f0-bc73-f9157cfa9463" />
+</p>
 
 - **제목(Title)**
   - `[ALARM] {AlarmName}`
