@@ -75,7 +75,7 @@
 
 ### 3.1 대시보드 목록
 <p>
-  <img width="900" height="200" alt="스크린샷 2026-02-05 23 05 34" src="https://github.com/user-attachments/assets/3d4819b7-2043-4ea5-a7b6-402391accb08" />
+  <img width="1000" height="300" alt="스크린샷 2026-02-05 23 05 34" src="https://github.com/user-attachments/assets/3d4819b7-2043-4ea5-a7b6-402391accb08" />
 </p>
 
 | 대시보드 이름             | 목적                                | 주요 모니터링 대상                    |
