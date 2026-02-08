@@ -1,4 +1,7 @@
 <html><head></head><body><h1>Re-Fit 부하 테스트 결과 보고서</h1>
+추가적인 cloudwatch와 연계하여 시나리오 결과 분석
+
+https://difficult-course-6a8.notion.site/2-4-2fde69e4b9b3809ab64de2adef8bbdaa
 
 ## 1. 개요
 
