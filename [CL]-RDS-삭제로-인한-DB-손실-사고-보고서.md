@@ -12,8 +12,9 @@
 **최종 스냅샷 미생성** 및 **자동 백업 삭제** 옵션으로 인해 **DB 데이터와 자동 백업이 모두 삭제**되었습니다.
 
 <p>
-  <img width="834" height="311" alt="스크린샷 2026-02-12 14 05 32" src="https://github.com/user-attachments/assets/ca9e43e3-7586-4829-b668-2dac14af1fda" />
+  <img width="834" height="311" alt="548621041-ca9e43e3-7586-4829-b668-2dac14af1fda" src="https://github.com/user-attachments/assets/0178cd00-ea7c-4920-ba15-293e3abb5ccc" />
 </p>
+
 
 <br>
 
