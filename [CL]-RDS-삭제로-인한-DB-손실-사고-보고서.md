@@ -20,7 +20,7 @@
 ## 2. CloudTrail에 기록된 사고 관련 이벤트
 
 <p>
-  <img width="1000" height="280" alt="스크린샷 2026-02-12 14 13 01" src="https://github.com/user-attachments/assets/d52a0d23-bd21-499c-b329-cc0dea6e95fa" />
+  <img width="1000" height="250" alt="스크린샷 2026-02-12 14 13 01" src="https://github.com/user-attachments/assets/d52a0d23-bd21-499c-b329-cc0dea6e95fa" />
 </p>
 
 ### 2.1 조회 방법
@@ -197,20 +197,17 @@
   - `final_snapshot_identifier` 또는 동적 이름으로 최종 스냅샷 식별자 지정
   - `delete_automated_backups = false` (Terraform 리소스에 명시)
   - `lifecycle { prevent_destroy = true }` (실수로 destroy 방지)
-- **terraform plan** 실행 시 `aws_db_instance`에 대한 **destroy** 또는 **replace (-/+)** 가 나오면 apply 전 반드시 상위 승인 및 원인 확인.
+- **terraform plan** 실행 시 `aws_db_instance`에 대한 **destroy** 또는 **replace (-/+)** 가 나오면 apply 전 반드시 크로스 체크 및 2차 승인 절차 필요
 - 프로덕션 RDS를 Terraform으로 “기존 인스턴스 참조”할 때는 `use_existing_rds` 및 identifier가 실제 운영 DB와 혼동되지 않도록 하고, 가능하면 **Terraform이 프로덕션 RDS를 생성/삭제 대상으로 두지 않는** 구성 검토.
 
 ---
 
 ## 7. 참고 자료
 
-<!-- [스크린샷] (선택) AWS 문서 “Deleting a DB instance” 페이지 중 Skip final snapshot?, Retain automated backups 문단. 또는 Terraform aws_db_instance 문서의 delete_automated_backups, skip_final_snapshot 설명 부분. -->
-
 - [AWS DeleteDBInstance API](https://docs.aws.amazon.com/AmazonRDS/latest/APIReference/API_DeleteDBInstance.html)  
 - [Deleting a DB instance (User Guide)](https://docs.aws.amazon.com/AmazonRDS/latest/UserGuide/USER_DeleteInstance.html)  
-- [Terraform aws_db_instance](https://registry.terraform.io/providers/hashicorp/aws/latest/docs/resources/db_instance) (`delete_automated_backups`, `deletion_protection`, `skip_final_snapshot` 등)  
-- CloudTrail 이벤트: EventId `14b5aa2f-1ad8-4024-81f4-c0bed279243f`, 2026-02-10T06:56:49Z, refit-postgres DeleteDBInstance
+- [Terraform aws_db_instance](https://registry.terraform.io/providers/hashicorp/aws/latest/docs/resources/db_instance) 
 
 ---
 
-*본 문서는 CloudTrail 로그 및 Terraform/AWS 문서를 근거로 작성되었으며, 상부 보고 및 재발 방지용으로 활용할 수 있습니다.*
+*본 문서는 CloudTrail 로그 및 Terraform/AWS 문서를 근거로 작성되었으며, 보고 및 재발 방지용으로 활용할 수 있습니다.*
