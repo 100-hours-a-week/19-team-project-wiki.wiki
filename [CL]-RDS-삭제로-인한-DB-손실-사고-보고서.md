@@ -161,7 +161,7 @@
 
 ### 4.4 자동 백업 보관 기간
 <p>
-  <img width="946" height="473" alt="스크린샷 2026-02-12 14 32 50" src="https://github.com/user-attachments/assets/e35ca80c-e383-496e-b425-9347324a3091" />
+  <img width="946" height="450" alt="스크린샷 2026-02-12 14 32 50" src="https://github.com/user-attachments/assets/e35ca80c-e383-496e-b425-9347324a3091" />
 </p>
 
 
@@ -188,7 +188,7 @@
 > terraform apply 전 plan 검토 습관화를 꼭 해주셨으면 좋겠습니다.
 
 <p>
-  <img width="1000" height="600" alt="스크린샷 2026-02-12 14 35 31" src="https://github.com/user-attachments/assets/84fa1ca2-8f33-4b05-b6a4-cef42e7b5ef1" />
+  <img width="1000" height="580" alt="스크린샷 2026-02-12 14 35 31" src="https://github.com/user-attachments/assets/84fa1ca2-8f33-4b05-b6a4-cef42e7b5ef1" />
 </p>
 
 - **rds.tf**에서 다음이 적용되어 있는지 확인·유지할 것:
