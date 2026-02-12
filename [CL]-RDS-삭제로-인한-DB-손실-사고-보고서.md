@@ -153,8 +153,9 @@
 | **Terraform** | `delete_automated_backups` | **false** | 프로덕션은 false로 명시 권장. |
 
 - Terraform **기본값은 true**입니다.  
-  - [Terraform AWS Provider – aws_db_instance](https://registry.terraform.io/providers/hashicorp/aws/latest/docs/resources/db_instance):  
-    *“Specifies whether to remove automated backups immediately after the DB instance is deleted. **Default is true.**”*  
+
+#### [Terraform AWS Provider – aws_db_instance](https://registry.terraform.io/providers/hashicorp/aws/latest/docs/resources/db_instance)  
+> “Specifies whether to remove automated backups immediately after the DB instance is deleted. **Default is true.**” 
 
 - **true:** 인스턴스 삭제 시 자동 백업까지 함께 삭제 → 본 사고에서 **“백업까지 날아간”** 직접 원인.
 - **false:** 인스턴스 삭제 후에도 기존 보관 기간(backup_retention_period) 동안 자동 백업 유지(비용 발생).
@@ -188,7 +189,7 @@
 > terraform apply 전 plan 검토 습관화를 꼭 해주셨으면 좋겠습니다.
 
 <p>
-  <img width="1000" height="580" alt="스크린샷 2026-02-12 14 35 31" src="https://github.com/user-attachments/assets/84fa1ca2-8f33-4b05-b6a4-cef42e7b5ef1" />
+  <img width="1000" height="570" alt="스크린샷 2026-02-12 14 35 31" src="https://github.com/user-attachments/assets/84fa1ca2-8f33-4b05-b6a4-cef42e7b5ef1" />
 </p>
 
 - **rds.tf**에서 다음이 적용되어 있는지 확인·유지할 것:
