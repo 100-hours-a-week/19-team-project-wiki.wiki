@@ -116,7 +116,7 @@
 ### 4.1 삭제 방지
 
 <p>
-  <img width="1073" height="179" alt="스크린샷 2026-02-12 14 24 31" src="https://github.com/user-attachments/assets/e00bdf46-b92b-40aa-827d-5739f06c79b5" />
+  <img width="1000" height="150" alt="스크린샷 2026-02-12 14 24 31" src="https://github.com/user-attachments/assets/e00bdf46-b92b-40aa-827d-5739f06c79b5" />
 </p>
 
 | 구분 | 옵션 | 권장 값 | 비고 |
@@ -188,7 +188,7 @@
 > terraform apply 전 plan 검토 습관화를 꼭 해주셨으면 좋겠습니다.
 
 <p>
-  <img width="1000" height="700" alt="스크린샷 2026-02-12 14 35 31" src="https://github.com/user-attachments/assets/84fa1ca2-8f33-4b05-b6a4-cef42e7b5ef1" />
+  <img width="1000" height="600" alt="스크린샷 2026-02-12 14 35 31" src="https://github.com/user-attachments/assets/84fa1ca2-8f33-4b05-b6a4-cef42e7b5ef1" />
 </p>
 
 - **rds.tf**에서 다음이 적용되어 있는지 확인·유지할 것:
