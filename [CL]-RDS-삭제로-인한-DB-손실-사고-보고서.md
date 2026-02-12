@@ -101,7 +101,7 @@
 
 ### 3.2 왜 자동 백업까지 사라졌는지에 대한 원인 분석
 
-- RDS **자동 백업(Automated Backups)**은 인스턴스에 붙어 있는 백업이며, **인스턴스 삭제 시 동작은 다음 두 가지로 나뉨**:
+- RDS 자동 백업(Automated Backups)은 인스턴스에 붙어 있는 백업이며, **인스턴스 삭제 시 동작은 다음 두 가지로 나뉨**:
   - **DeleteAutomatedBackups = true (기본 동작)**  
     → 인스턴스 삭제와 함께 **자동 백업이 즉시 삭제**됨.  
   - **DeleteAutomatedBackups = false**  
