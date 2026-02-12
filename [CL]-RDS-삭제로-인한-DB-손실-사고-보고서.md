@@ -44,14 +44,6 @@
 | **awsRegion** | ap-northeast-2 |
 | **sourceIPAddress** | 211.244.225.166 |
 
-**주체 (userIdentity):**
-
-- **타입:** IAM User  
-- **UserName:** refit-terraform  
-- **PrincipalId:** AIDA3X4MBSVWMU2ZLXSII  
-- **Arn:** arn:aws:iam::807210685804:user/refit-terraform  
-- **AccessKeyId:** AKIA3X4MBSVWLFFATQUI  
-
 **호출 출처 (userAgent):**
 
 - **HashiCorp Terraform** 1.14.3  
@@ -66,15 +58,12 @@
 | **skipFinalSnapshot** | **true** | 삭제 전 최종 스냅샷 미생성 |
 | **deleteAutomatedBackups** | **true** | 삭제 시 자동 백업 즉시 삭제 |
 
-<!-- [스크린샷] AWS CLI 또는 콘솔에서 위 EventId로 조회한 raw JSON 중 requestParameters / responseElements 일부. skipFinalSnapshot, deleteAutomatedBackups, deletionProtection 값이 명확히 보이면 좋음. -->
-
 **응답 요약 (responseElements):**
 
 - dBInstanceIdentifier: refit-postgres  
 - dBInstanceStatus: **deleting**  
 - engine: postgres, engineVersion: 17.7  
 - backupRetentionPeriod: 7 (삭제 시점까지 7일 보관이었으나, 삭제 시 함께 제거됨)  
-- **deletionProtection:** **false** (삭제 당시 삭제 방지 미적용)  
 - instanceCreateTime: Feb 1, 2026, 1:47:52 PM  
 - latestRestorableTime: Feb 10, 2026, 6:49:31 AM  
 
