@@ -1381,7 +1381,3 @@ Internet
 - AWS FIS 실험 템플릿 예제: https://github.com/adhorn/aws-fis-experiment-templates
 - AWS FIS Best Practices (Devoteam): https://www.devoteam.com/expert-view/aws-fault-injection-simulator-best-practices/
 - AWS 부분 장애 시뮬레이션 블로그: https://aws.amazon.com/blogs/mt/simulating-partial-failures-with-aws-fault-injection-service/
-- Re:Fit SLI/SLO 설계 문서 v2 (Prometheus 기반)
-- Re:Fit Prometheus AWS 배포 가이드
-- Re:Fit 침해사고 분석 보고서 1차
-- Re:Fit Backend 수동 롤백 프로세스 문서
