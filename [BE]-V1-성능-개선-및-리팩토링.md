@@ -150,19 +150,85 @@
 
   ---
 
-  ### 4.1.2 개선 전략 (계획)
+  ### 4.1.2 개선 전략 (적용 완료)
 
-  1. EXISTS 서브쿼리 전환
+  - EXISTS 기반 필터로 전환 (1:N 직접 조인 제거)
+  - DISTINCT 제거
+  - keyword 유무에 따른 쿼리 분리
+  - 목록 조회 DTO Projection 전환
+  - jobs/skills IN 배치 조회 유지 (N+1 완화)
+  - 검색 패턴 변경: ILIKE '%keyword%' → keyword% (접두 검색)
 
-  - DISTINCT 제거, 조인 비용 축소
+  ### 4.1.3 측정 결과 정리
 
-  2. keyword 없는 경우 전용 쿼리 분리
+  #### 실험 조건
 
-  - 조인 제거로 카디널리티 감소
+  - VUs=30, Duration=1m
+  - 키워드: java(매칭), naver(미매칭)
+  - 측정 환경: local
+  - 인덱스 적용 완료 (nickname/job/skill prefix, user_jobs/user_skills 복합 인덱스)
+  - 검색 대상: nickname, job.name, skill.name (기본 검색에서 introduction 제외)
 
-  3. DTO Projection 전환
+  #### A) 개선안 1차 (균형형: EXISTS + 분리 + Projection)
 
-  - Lazy 로딩/N+1 방지
+  | 케이스 | Avg | P95 | RPS |
+  |---|---:|---:|---:|
+  | java | 2.39s | 3.73s | 11.40 |
+  | naver | 4.19s | 6.50s | 6.70 |
+
+  - 해석: 매칭/미매칭 모두 개선되었고, 전체 균형이 가장 좋았음
+
+  #### B) 개선안 2차 (미매칭 특화 실험안: UNION 기반 ID 매칭)
+
+  | 케이스 | Avg | P95 | RPS |
+  |---|---:|---:|---:|
+  | java | 4.08s | 5.34s | 6.84 |
+  | naver | 18.45ms | 47.42ms | 136.82 |
+
+  - 해석: 미매칭은 매우 빠르지만, 매칭 키워드 성능이 악화됨
+  - 결론: 미매칭 특화 최적화는 매칭 성능과 트레이드오프가 큼
+
+  #### C) 최종 적용안 (균형형 + 독립 pre-check + introduction 검색 제외)
+
+  | 케이스 | Avg | P95 | RPS |
+  |---|---:|---:|---:|
+  | java | 1.31s | 1.53s | 19.64 |
+  | naver | 928.67ms | 1.36s | 26.38 |
+
+  - 해석:
+      - naver 미매칭 케이스의 병목(수십 초 수준) 해소
+      - java 매칭 케이스도 안정적으로 개선
+      - 두 케이스 모두 threshold 내로 안정화
+
+  ———
+
+  ### 4.1.4 최종 적용 방향
+
+  - 운영 기본안: 균형형 쿼리 구조(EXISTS + 쿼리 분리 + DTO Projection) 채택
+  - 추가 적용 사항:
+      - 첫 페이지 요청(cursorId == null)에서만 독립 pre-check 수행
+          - nickname, job, skill 각각 독립 EXISTS 확인
+          - 모두 미매칭이면 즉시 empty return
+      - 기본 검색 대상에서 introduction 전문 검색 제외
+          - 미매칭 케이스 과도한 스캔 비용 완화 목적
+  - 향후 고도화:
+      - Redis 캐시(negative cache 포함) 도입 시 미매칭 반복 요청 추가 최적화
+      - 검색 옵션 분리(빠른 검색 / 확장 검색) 검토
+
+  ———
+
+  ### 4.1.5 주의사항
+
+  - 검색 의미가 변경됨
+      - 기존: 포함 검색 (%keyword%)
+      - 현재: 접두 검색 (keyword%)
+  - 기본 검색 대상에서 introduction 키워드 검색은 제외됨
+      - 응답 필드로는 유지되나, 검색 조건에는 사용하지 않음
+  - 기능 요구가 “포함 검색 + 자기소개 검색”까지 필요하면
+      - 성능/정확도 트레이드오프를 고려한 별도 검색 전략(옵션화/고급 검색) 검토 필요
+
+  ———
+
 
   ---
 
