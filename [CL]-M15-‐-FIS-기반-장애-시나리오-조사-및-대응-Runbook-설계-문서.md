@@ -1,3 +1,5 @@
+# FIS 기반 장애 시나리오 조사 및 대응 Runbook 설계 문서
+
 ## 목차
 
 1. [문서 개요](#1-문서-개요)
@@ -30,7 +32,7 @@
 | 교차 확인 원칙 | 장애 대응 시 추정이 아닌 지표/로그/알람의 교차 확인을 원칙으로 한다 |
 | 사후 기록 필수 | 대응 종료 후 반드시 트러블슈팅 카드 + 이슈 번호를 남긴다 |
 | 최소 권한 | FIS 실행 IAM Role은 실험에 필요한 최소한의 권한만 부여한다 |
-| 점진적 확대 | 저강도 -> 고강도, 단일 리소스 -> 복합 리소스 순서로 실험을 진행한다 |
+| 점진적 확대 | 저강도 → 고강도, 단일 리소스 → 복합 리소스 순서로 실험을 진행한다 |
 
 ### 1.3 문서 적용 대상
 
@@ -61,7 +63,7 @@ AWS FIS(Fault Injection Simulator)는 AWS 리소스에 통제된 장애를 주�
 실험 흐름:
 
 ```
-실험 템플릿 정의 -> 가설 수립 -> Stop Condition 연결 -> 실험 실행 -> 관측 -> 결과 검증 -> 사후 분석
+실험 템플릿 정의 → 가설 수립 → Stop Condition 연결 → 실험 실행 → 관측 → 결과 검증 → 사후 분석
 ```
 
 ### 2.2 Re:Fit 서비스에 FIS를 적용하는 이유
@@ -181,24 +183,24 @@ SSM Agent 상태: Backend EC2와 AI EC2 모두 SSM Managed Instance로 등록 �
 사용자 요청
     |
     v
- [ALB] --- 2개 AZ 분산 (AZ-a, AZ-c)  --> 정상
+ [ALB] --- 2개 AZ 분산 (AZ-a, AZ-c) → 정상
     |
     v
- [Backend EC2] --- 단일 인스턴스 (AZ-c only)  --> SPOF
+ [Backend EC2] --- 단일 인스턴스 (AZ-c only) → SPOF
     |
-    +---> [RDS via Proxy] --- Single-AZ (AZ-a)  --> SPOF
-    +---> [AI Server] --- 단일 인스턴스 (AZ-a)  --> SPOF
-    +---> [Redis] --- 캐시/세션
-    +---> [Kakao OAuth] --- 외부 의존
-    +---> [Gmail SMTP] --- 외부 의존
+    → [RDS via Proxy] --- Single-AZ (AZ-a) → SPOF
+    → [AI Server] --- 단일 인스턴스 (AZ-a) → SPOF
+    → [Redis] --- 캐시/세션
+    → [Kakao OAuth] --- 외부 의존
+    → [Gmail SMTP] --- 외부 의존
 ```
 
 | SPOF | 장애 시나리오 | 사용자 영향 | 자동 복구 메커니즘 |
 |------|-------------|-------------|-------------------|
-| Backend EC2 | 인스턴스 중단/장애 | 전체 API 불가 (100% 영향) | ASG가 새 인스턴스 시작 -> TG 등록 -> 헬스체크 통과 (예상 5~10분) |
+| Backend EC2 | 인스턴스 중단/장애 | 전체 API 불가 (100% 영향) | ASG가 새 인스턴스 시작 → TG 등록 → 헬스체크 통과 (예상 5~10분) |
 | RDS | DB 장애/재부팅 | 데이터 조회/저장 불가 | RDS 자동 복구 (재부팅 시 1~5분) |
 | AI Server | 인스턴스 중단 | 이력서 분석 불가 (부분 영향) | ASG 미적용, 수동 복구 필요 |
-| Cross-AZ 통신 | Backend(AZ-c) <-> RDS(AZ-a) 단절 | DB 연결 실패 -> 전체 API 장애 | 없음 (구조적 한계) |
+| Cross-AZ 통신 | Backend(AZ-c) ↔ RDS(AZ-a) 단절 | DB 연결 실패 → 전체 API 장애 | 없음 (구조적 한계) |
 
 ### 3.5 실험/대응 시 공통 성공 기준
 
@@ -293,8 +295,8 @@ Prometheus Alert Rules (조건 충족)
         v
 Alertmanager (그룹핑, 중복 제거)
         |
-        +--- Critical --> Discord #critical-alerts 채널
-        +--- Warning  --> Discord #warning-alerts 채널
+        +--- Critical → Discord #critical-alerts 채널
+        +--- Warning → Discord #warning-alerts 채널
 ```
 
 추가 경로 (CloudWatch 병행):
@@ -348,12 +350,12 @@ Prometheus 경보와 별개로, FIS의 Stop Condition은 CloudWatch Alarm에 연
 | ID | 시나리오 | FIS Action | 대상 | 장애 강도 | 사용자 영향 |
 |----|---------|-----------|------|----------|------------|
 | SCN-EC2-STOP | Backend 인스턴스 중단 | `aws:ec2:stop-instances` | Backend ASG 인스턴스 | Critical | 전체 API 불가 (100%) |
-| SCN-EC2-CPU | Backend CPU Stress | `aws:ssm:send-command` (stress-ng) | Backend 인스턴스 | High | 응답 지연 -> 5xx 증가 |
-| SCN-EC2-MEM | Backend 메모리 Stress | `aws:ssm:send-command` (stress-ng) | Backend 인스턴스 | High | OOM Kill -> 프로세스 재시작 |
+| SCN-EC2-CPU | Backend CPU Stress | `aws:ssm:send-command` (stress-ng) | Backend 인스턴스 | High | 응답 지연 → 5xx 증가 |
+| SCN-EC2-MEM | Backend 메모리 Stress | `aws:ssm:send-command` (stress-ng) | Backend 인스턴스 | High | OOM Kill → 프로세스 재시작 |
 | SCN-RDS-FAULT | RDS 재부팅 | `aws:rds:reboot-db-instances` | refit-prod-v2-postgres | Critical | DB 의존 API 전체 실패 |
 | SCN-NET-IMP | 네트워크 지연/패킷 손실 | `aws:ssm:send-command` (tc/netem) | Backend 또는 AI 인스턴스 | Medium | 외부 의존 기능 지연/실패 |
 | SCN-AI-DOWN | AI 서비스 중단 | `aws:ec2:stop-instances` | AI 인스턴스 | Medium | 이력서 분석 불가 |
-| SCN-CROSS-AZ | Cross-AZ 통신 장애 | `aws:network:disrupt-connectivity` | Backend<->RDS 서브넷 간 | Critical | DB 연결 실패 -> 전체 API 장애 |
+| SCN-CROSS-AZ | Cross-AZ 통신 장애 | `aws:network:disrupt-connectivity` | Backend↔RDS 서브넷 간 | Critical | DB 연결 실패 → 전체 API 장애 |
 | SCN-CASCADE | 복합 장애 (CPU + DB) | 복합 Action | Backend + RDS | Critical | 연쇄 장애 패턴 검증 |
 
 ### 5.3 시나리오-SLO 연관 매핑
@@ -370,7 +372,7 @@ Prometheus 경보와 별개로, FIS의 Stop Condition은 CloudWatch Alarm에 연
 
 ---
 
-## 6. 상황별 Runbook (탐지 -> 대응 -> 복구)
+## 6. 상황별 Runbook (탐지 → 대응 → 복구)
 
 ### 6.1 SCN-EC2-STOP: Backend 인스턴스 중단
 
@@ -382,12 +384,12 @@ Backend 인스턴스 1대가 중단되어도 ASG에 의해 새 인스턴스가 �
 
 ```
 EC2 Stop
-  +-- 즉시: ALB Target unhealthy -> 사용자 요청 502/503 반환
-  +-- ~1분: Prometheus scrape 실패 -> sli:availability:5m 급락
+  +-- 즉시: ALB Target unhealthy → 사용자 요청 502/503 반환
+  +-- ~1분: Prometheus scrape 실패 → sli:availability:5m 급락
   +-- ~1분: CloudWatch REFIT-EC2-Instance-Down ALARM
-  +-- ~2분: ASG Unhealthy 감지 -> 새 인스턴스 시작
+  +-- ~2분: ASG Unhealthy 감지 → 새 인스턴스 시작
   +-- ~5분: 새 인스턴스 부팅 완료 + Docker 컨테이너 시작
-  +-- ~7분: TG 헬스체크 통과 -> ALB 트래픽 라우팅 재개
+  +-- ~7분: TG 헬스체크 통과 → ALB 트래픽 라우팅 재개
   +-- ~10분: 정상화 (예상)
 ```
 
@@ -398,7 +400,7 @@ EC2 Stop
 | SLI 급락 | Grafana Service Overview | `sli:availability:5m` 급락 (0 근접) |
 | API 에러 폭증 | Grafana Tier 1 API 상세 | 에러율 급증, RPS 급감 |
 | Error Budget | Grafana Error Budget | burn rate 급상승 |
-| Prometheus Alert | Alertmanager -> Discord | Tier1APIAvailabilityLow (Critical) |
+| Prometheus Alert | Alertmanager → Discord | Tier1APIAvailabilityLow (Critical) |
 | CloudWatch Alarm | Discord (Lambda 알림) | REFIT-EC2-Instance-Down, REFIT-BE-Process-Down |
 
 탐지 목표: 알람 최초 발생 3분 내 상황 인지
@@ -448,10 +450,10 @@ CPU 사용률 90% 이상에서 Backend 응답 지연이 먼저 관측되며, Pro
 ```
 CPU 90%+ (stress-ng)
   +-- ~30초: Prometheus에서 latency P95 상승 감지
-  +-- ~5분: sli:latency:p95:5m 임계 초과 -> Tier1APIAvailabilityWarning
+  +-- ~5분: sli:latency:p95:5m 임계 초과 → Tier1APIAvailabilityWarning
   +-- ~10분: DB Pool 대기 증가 (pending connections 상승)
   +-- ~15분: 5xx 오류 발생 (타임아웃 기반)
-  +-- 지속: JVM GC 빈도 증가 -> STW(Stop-The-World) -> 헬스체크 실패 가능
+  +-- 지속: JVM GC 빈도 증가 → STW(Stop-The-World) → 헬스체크 실패 가능
 ```
 
 **탐지(Detect)**
@@ -460,7 +462,7 @@ CPU 90%+ (stress-ng)
 |-----------|------|----------|
 | 지연 상승 | Grafana Tier 1 API 상세 | P95/P99 지연, 응답 시간 히스토그램 변화 |
 | 에러율 | Grafana Service Overview | `sli:error_rate:5m` 상승 추이 |
-| Prometheus Alert | Alertmanager -> Discord | Tier1APIAvailabilityWarning |
+| Prometheus Alert | Alertmanager → Discord | Tier1APIAvailabilityWarning |
 | CloudWatch Alarm | Discord (Lambda 알림) | REFIT-EC2-High-CPU |
 
 **대응(Respond)**
@@ -470,10 +472,10 @@ CPU 90%+ (stress-ng)
    +-- Grafana에서 두 지표를 같은 시간축으로 비교
    +-- 동시 상승이면 리소스 병목, 지연 후 상승이면 외부 요인
 2. [3분] 고부하 원인 분류
-   +-- 배포 직후? -> 코드 변경 확인, 롤백 검토
-   +-- 트래픽 급증? -> Grafana RPS 추이 확인
-   +-- 배치/크론 작업? -> 스케줄 확인
-   +-- 외부 호출 대기? -> AI/SMTP 타임아웃 확인
+   +-- 배포 직후? → 코드 변경 확인, 롤백 검토
+   +-- 트래픽 급증? → Grafana RPS 추이 확인
+   +-- 배치/크론 작업? → 스케줄 확인
+   +-- 외부 호출 대기? → AI/SMTP 타임아웃 확인
 3. [5분] DB Pool 영향 확인
    +-- HikariCP 메트릭(hikaricp_connections_active, hikaricp_connections_timeout)
    +-- DB Pool 고갈 징후 시: 비핵심 API 트래픽 제한 검토
@@ -503,7 +505,7 @@ CPU 90%+ (stress-ng)
 
 **가설**
 
-메모리 부족 상황에서 JVM은 GC 빈도 증가 -> STW -> OOM Kill 순서로 악화되며, Prometheus JVM 메트릭과 CloudWatch 알람이 OOM Kill 이전에 발생하여 선제 대응이 가능하다.
+메모리 부족 상황에서 JVM은 GC 빈도 증가 → STW → OOM Kill 순서로 악화되며, Prometheus JVM 메트릭과 CloudWatch 알람이 OOM Kill 이전에 발생하여 선제 대응이 가능하다.
 
 **장애 전파 예상 경로**
 
@@ -511,12 +513,12 @@ CPU 90%+ (stress-ng)
 메모리 Stress (stress-ng --vm)
   +-- ~5분: JVM GC 빈도 증가, jvm_gc_pause_seconds 상승
   +-- ~10분: JVM Heap 임계 도달
-  +-- ~15분: Host mem_used_percent 90% -> CloudWatch ALARM
+  +-- ~15분: Host mem_used_percent 90% → CloudWatch ALARM
   +-- 임계점: Linux OOM Killer 발동
-  |   +-- Backend(Docker): 컨테이너 OOM Kill -> Docker restart (unless-stopped 정책)
+  |   +-- Backend(Docker): 컨테이너 OOM Kill → Docker restart (unless-stopped 정책)
   |   +-- AI(PM2): PM2 auto-restart
   |   +-- 최악: 호스트 전체 불안정
-  +-- 연쇄: Prometheus scrape 실패 -> sli:availability:5m 급락
+  +-- 연쇄: Prometheus scrape 실패 → sli:availability:5m 급락
 ```
 
 **탐지(Detect)**
@@ -525,20 +527,20 @@ CPU 90%+ (stress-ng)
 |-----------|------|----------|
 | JVM 상태 | Grafana 개별 API 메트릭 | jvm_memory_used_bytes, jvm_gc_pause_seconds |
 | 가용성 | Grafana Service Overview | `sli:availability:5m` 하락 |
-| Prometheus Alert | Alertmanager -> Discord | Tier1APIAvailabilityLow (OOM 시) |
+| Prometheus Alert | Alertmanager → Discord | Tier1APIAvailabilityLow (OOM 시) |
 | CloudWatch Alarm | Discord (Lambda 알림) | REFIT-Host-Memory-High, REFIT-JVM-Heap-High |
 
 **대응(Respond)**
 
 ```
 1. [즉시] JVM Heap과 Host 메모리를 구분 확인
-   +-- JVM Heap만 높음 -> 애플리케이션 메모리 누수 의심
-   +-- Host 전체 높음 -> 다른 프로세스(AI, Docker 등) 경합
+   +-- JVM Heap만 높음 → 애플리케이션 메모리 누수 의심
+   +-- Host 전체 높음 → 다른 프로세스(AI, Docker 등) 경합
 2. [3분] Docker stats로 컨테이너별 메모리 사용량 확인 (SSM 접속)
 3. [5분] 메모리 누수 의심 시:
    +-- Thread Dump 수집 (jstack)
    +-- Heap Dump 수집 (jmap) -- 주의: 서비스 일시 정지 발생
-   +-- 최근 배포 변경점 확인 -> 롤백 검토
+   +-- 최근 배포 변경점 확인 → 롤백 검토
 4. [10분] 리소스 경합 시:
    +-- 비핵심 프로세스 우선순위 조정 또는 일시 중지
 ```
@@ -566,10 +568,10 @@ RDS 재부팅 시 RDS Proxy가 연결을 버퍼링하여 일시적 영향을 최
 RDS 재부팅 (aws:rds:reboot-db-instances)
   +-- 즉시: DB 연결 끊김
   +-- ~30초: RDS Proxy가 기존 연결 끊김 감지, 신규 연결 큐잉
-  +-- ~1분: Backend HikariCP timeout -> Prometheus hikaricp_connections_timeout 증가
-  +-- ~2분: 5xx 응답 증가 -> sli:error_rate:5m 급증
+  +-- ~1분: Backend HikariCP timeout → Prometheus hikaricp_connections_timeout 증가
+  +-- ~2분: 5xx 응답 증가 → sli:error_rate:5m 급증
   +-- ~3분: RDS 재부팅 완료 (Single-AZ 기준)
-  +-- ~4분: RDS Proxy -> RDS 연결 재수립
+  +-- ~4분: RDS Proxy → RDS 연결 재수립
   +-- ~5분: Backend 정상 응답 복귀, sli:availability:5m 회복 시작
 ```
 
@@ -582,7 +584,7 @@ Re:Fit 특수 고려사항: Backend(AZ-c)와 RDS(AZ-a) 간 Cross-AZ 통신 구�
 | 가용성 급락 | Grafana Service Overview | `sli:availability:5m` 하락 |
 | DB 커넥션 | Grafana 개별 API 메트릭 | hikaricp_connections_active, hikaricp_connections_timeout |
 | Error Budget | Grafana Error Budget | burn rate 급상승 |
-| Prometheus Alert | Alertmanager -> Discord | Tier1APIAvailabilityLow, ErrorBudgetBurnRateHigh |
+| Prometheus Alert | Alertmanager → Discord | Tier1APIAvailabilityLow, ErrorBudgetBurnRateHigh |
 | CloudWatch Alarm | Discord (Lambda 알림) | REFIT-DB-Pool-Timeouts, REFIT-RDS-Too-Many-Connections |
 
 **대응(Respond)**
@@ -591,9 +593,9 @@ Re:Fit 특수 고려사항: Backend(AZ-c)와 RDS(AZ-a) 간 Cross-AZ 통신 구�
 1. [즉시] RDS 인스턴스 상태 확인 (AWS 콘솔 또는 CLI)
 2. [1분] RDS Proxy 연결 상태 동시 확인
 3. [3분] 장애 원인 분리
-   +-- 트래픽 급증 -> 커넥션 수 대비 max_connections 확인
-   +-- 느린 쿼리 -> RDS Performance Insights 확인
-   +-- 커넥션 누수 -> hikaricp_connections_active 장기 상승 패턴 확인
+   +-- 트래픽 급증 → 커넥션 수 대비 max_connections 확인
+   +-- 느린 쿼리 → RDS Performance Insights 확인
+   +-- 커넥션 누수 → hikaricp_connections_active 장기 상승 패턴 확인
 4. [5분] RDS 재부팅 진행 중이면 완료 대기
    +-- 재부팅이 아닌 경우: RDS Proxy 연결 풀 재설정 또는 Backend 재시작 검토
 5. [10분] 지속 실패 시:
@@ -614,7 +616,7 @@ Re:Fit 특수 고려사항: Backend(AZ-c)와 RDS(AZ-a) 간 Cross-AZ 통신 구�
 
 - 쿼리 병목, 커넥션 누수, 배포 영향 여부를 분리 기록
 - RDS Proxy의 연결 버퍼링 효과 측정 (Proxy 유/무 비교)
-- RDS Single-AZ -> Multi-AZ 전환 비용/영향 분석 과제 등록
+- RDS Single-AZ → Multi-AZ 전환 비용/영향 분석 과제 등록
 
 ---
 
@@ -624,26 +626,26 @@ Re:Fit 특수 고려사항: Backend(AZ-c)와 RDS(AZ-a) 간 Cross-AZ 통신 구�
 
 네트워크 품질 저하 시 외부 의존성이 높은 AI 기능에서 먼저 품질 저하가 관측되며, Backend-RDS 간 지연 시 DB Pool 고갈이 연쇄적으로 발생합니다.
 
-**장애 전파 예상 경로 (Backend -> RDS 구간 지연)**
+**장애 전파 예상 경로 (Backend → RDS 구간 지연)**
 
 ```
 네트워크 지연 200ms 주입 (tc netem via SSM)
   +-- 즉시: DB 쿼리 응답 시간 +200ms
   +-- ~30초: Prometheus에서 latency 상승 감지
   +-- ~3분: sli:latency:p95:5m 임계 초과
-  +-- ~5분: HikariCP 커넥션 점유 시간 증가 -> active_connections 상승
-  +-- ~10분: 커넥션 풀 소진 -> timeout_count 증가
+  +-- ~5분: HikariCP 커넥션 점유 시간 증가 → active_connections 상승
+  +-- ~10분: 커넥션 풀 소진 → timeout_count 증가
   +-- ~15분: 5xx 오류 발생 (DB 커넥션 획득 실패)
 ```
 
-**장애 전파 예상 경로 (Backend -> AI 구간 지연)**
+**장애 전파 예상 경로 (Backend → AI 구간 지연)**
 
 ```
 네트워크 지연 5s 주입
   +-- 즉시: AI API 호출 지연 (기존 + 5s)
   +-- ~3분: Prometheus http_client_requests_seconds 상승
   +-- ~5분: 이력서 분석 타임아웃 (60s 제한) 도달 가능성
-  +-- ~10분: Backend 쓰레드 점유 -> 다른 API에 영향 (쓰레드 고갈)
+  +-- ~10분: Backend 쓰레드 점유 → 다른 API에 영향 (쓰레드 고갈)
 ```
 
 **탐지(Detect)**
@@ -653,19 +655,19 @@ Re:Fit 특수 고려사항: Backend(AZ-c)와 RDS(AZ-a) 간 Cross-AZ 통신 구�
 | 지연 상승 | Grafana Tier 1 API 상세 | `sli:latency:p95:5m`, `sli:latency:p99:5m` 상승 |
 | AI 영향 | Grafana 개별 API 메트릭 | http_client_requests_seconds (AI 서버 호출) |
 | Error Budget | Grafana Error Budget | burn rate 변화 |
-| Prometheus Alert | Alertmanager -> Discord | Tier1APIAvailabilityWarning |
+| Prometheus Alert | Alertmanager → Discord | Tier1APIAvailabilityWarning |
 | CloudWatch Alarm | Discord (Lambda 알림) | REFIT-BE-High-Latency, REFIT-AI-DocAnalysis-High-Latency |
 
 **대응(Respond)**
 
 ```
 1. [즉시] 지연 영향 영역을 Backend/RDS/AI로 분리
-   +-- 전체 API 지연 -> Backend-RDS 구간 의심
-   +-- 이력서 분석만 지연 -> Backend-AI 구간 의심
-   +-- 특정 API만 지연 -> 외부 서비스(SMTP/OAuth) 의심
+   +-- 전체 API 지연 → Backend-RDS 구간 의심
+   +-- 이력서 분석만 지연 → Backend-AI 구간 의심
+   +-- 특정 API만 지연 → 외부 서비스(SMTP/OAuth) 의심
 2. [3분] 네트워크 상태 직접 확인 (SSM 접속)
-   +-- Backend -> RDS Proxy: ping/pg_isready 테스트
-   +-- Backend -> AI: curl 테스트
+   +-- Backend → RDS Proxy: ping/pg_isready 테스트
+   +-- Backend → AI: curl 테스트
 3. [5분] AI 기능 실패율 상승 시 우선적으로 AI 경로 진단
    +-- AI 서버 자체 문제인지, 네트워크 문제인지 분리
 4. [10분] 장애 구간 동안 사용자 영향 최소화
@@ -702,7 +704,7 @@ AI 서비스 중단 시 이력서 분석 기능만 영향받으며, Backend 핵�
 AI EC2 Stop
   +-- 즉시: AI 헬스체크 실패
   +-- ~1분: CloudWatch REFIT-AI-Process-Down ALARM
-  +-- ~3분: 이력서 분석 요청 -> Backend에서 AI 호출 타임아웃 (60s)
+  +-- ~3분: 이력서 분석 요청 → Backend에서 AI 호출 타임아웃 (60s)
   +-- ~5분: 이력서 관련 API sli:availability:5m 하락
   +-- Backend 핵심 API: 영향 없음 (정상 동작 유지되어야 함)
 ```
@@ -740,7 +742,7 @@ Re:Fit 특수 고려사항: AI 인스턴스는 ASG 미적용이며 PM2로 관리
 **사후 기록**
 
 - AI 인스턴스 ASG 적용 필요성 평가
-- Backend -> AI 호출 시 Circuit Breaker 패턴 적용 검토
+- Backend → AI 호출 시 Circuit Breaker 패턴 적용 검토
 - AI 장애 시 사용자 안내 메시지 개선 과제 등록
 
 ---
@@ -755,12 +757,12 @@ Backend(AZ-c)와 RDS(AZ-a) 간 네트워크가 단절되면, RDS Proxy를 통한
 
 ```
 현재 배치:
-  Backend EC2   -> AZ-c (private-subnet-c-01, app)
-  RDS Instance  -> AZ-a (private-subnet-a-02, DB)
-  RDS Proxy     -> AZ-a (VPC 내)
-  AI Server     -> AZ-a (private-subnet-a-01, app)
+  Backend EC2 → AZ-c (private-subnet-c-01, app)
+  RDS Instance → AZ-a (private-subnet-a-02, DB)
+  RDS Proxy → AZ-a (VPC 내)
+  AI Server → AZ-a (private-subnet-a-01, app)
 
--> Backend <-> RDS 간 Cross-AZ 통신은 AWS 내부 네트워크를 경유하지만,
+→ Backend ↔ RDS 간 Cross-AZ 통신은 AWS 내부 네트워크를 경유하지만,
    AZ 수준 장애 시 완전히 단절될 수 있습니다.
 ```
 
@@ -770,7 +772,7 @@ Backend(AZ-c)와 RDS(AZ-a) 간 네트워크가 단절되면, RDS Proxy를 통한
 - Grafana 개별 API 메트릭: hikaricp_connections_timeout 폭증
 - Prometheus Alert: Tier1APIAvailabilityLow, ErrorBudgetBurnRateHigh
 - CloudWatch: REFIT-DB-Pool-Timeouts 급증, REFIT-BE-High-5xx-Count 급증
-- 핵심 판별: RDS 자체는 정상이나 Backend에서 연결 실패 -> 네트워크 문제 확정
+- 핵심 판별: RDS 자체는 정상이나 Backend에서 연결 실패 → 네트워크 문제 확정
 
 **대응(Respond)**
 
@@ -804,7 +806,7 @@ CPU 과부하와 DB 지연이 동시에 발생하면, 단일 장애보다 비선
 CPU 70% + DB 지연 200ms (동시 주입)
   +-- ~3분: API 지연 급격 상승 (CPU 부하 + DB 지연 합산)
   +-- ~5분: 쓰레드 풀 고갈 (CPU로 처리 지연 + DB 대기)
-  +-- ~7분: DB Pool 소진 -> 5xx 폭증
+  +-- ~7분: DB Pool 소진 → 5xx 폭증
   +-- ~10분: 헬스체크 실패
   +-- ~15분: 연쇄 장애 (Frontend도 Backend 호출 실패)
 ```
@@ -837,7 +839,7 @@ CPU 70% + DB 지연 200ms (동시 주입)
 | IAM Role | refit-fis-execution-role (생성 필요) |
 | Stop Condition | 각 시나리오별 CloudWatch Alarm 지정 |
 | 태그 필터 | Environment=prod, Service=backend 또는 대상별 태그 |
-| 로그 | FIS 실험 로그 -> CloudWatch Logs (/aws/fis/experiments) |
+| 로그 | FIS 실험 로그 → CloudWatch Logs (/aws/fis/experiments) |
 
 ### 7.2 IAM Role 정책 (최소 권한)
 
@@ -1149,27 +1151,27 @@ Trust Policy:
 ```mermaid
 flowchart TD
     A["FIS 실험 / 실장애 발생"] --> B["Prometheus Alert / CloudWatch Alarm"]
-    B --> C["Alertmanager / Lambda -> Discord 알림"]
+    B --> C["Alertmanager / Lambda → Discord 알림"]
     C --> D["IC: 상황 선언 (3분 내)"]
-    D --> E["Grafana 대시보드 확인\n1. Service Overview\n2. Tier 1 API 상세\n3. Error Budget\n4. 개별 API 메트릭"]
+    D --> E["Grafana 대시보드 확인<br/>1. Service Overview<br/>2. Tier 1 API 상세<br/>3. Error Budget<br/>4. 개별 API 메트릭"]
     E --> F{"장애 유형 분류"}
 
-    F -->|EC2 장애| G["EC2 Runbook\n- ASG 교체 확인\n- ALB Target 복구 대기"]
-    F -->|RDS 장애| H["RDS Runbook\n- RDS/Proxy 상태 확인\n- DB Pool 모니터링"]
-    F -->|Network 장애| I["Network Runbook\n- 구간별 지연 확인\n- 영향 범위 분리"]
-    F -->|AI 장애| J["AI Runbook\n- AI EC2 상태 확인\n- 수동 복구"]
-    F -->|복합 장애| K["복합 Runbook\n- DB 안정화 우선\n- CPU 완화 후순위"]
+    F -->|EC2 장애| G["EC2 Runbook<br/>- ASG 교체 확인<br/>- ALB Target 복구 대기"]
+    F -->|RDS 장애| H["RDS Runbook<br/>- RDS/Proxy 상태 확인<br/>- DB Pool 모니터링"]
+    F -->|Network 장애| I["Network Runbook<br/>- 구간별 지연 확인<br/>- 영향 범위 분리"]
+    F -->|AI 장애| J["AI Runbook<br/>- AI EC2 상태 확인<br/>- 수동 복구"]
+    F -->|복합 장애| K["복합 Runbook<br/>- DB 안정화 우선<br/>- CPU 완화 후순위"]
 
-    G --> L["복구 확인\n- sli:availability:5m >= SLO\n- ALB Target healthy\n- Error Budget 안정화"]
+    G --> L["복구 확인<br/>- sli:availability:5m >= SLO<br/>- ALB Target healthy<br/>- Error Budget 안정화"]
     H --> L
     I --> L
     J --> L
     K --> L
 
     L --> M{정상화 완료?}
-    M -->|No| N["에스컬레이션\n- 롤백 검토\n- 수동 긴급조치\n- 사용자 공지"]
+    M -->|No| N["에스컬레이션<br/>- 롤백 검토<br/>- 수동 긴급조치<br/>- 사용자 공지"]
     N --> L
-    M -->|Yes| O["사후 처리\n- 트러블슈팅 카드 발행\n- MTTD/MTTA/MTTR 기록\n- 개선 과제 이슈 등록"]
+    M -->|Yes| O["사후 처리<br/>- 트러블슈팅 카드 발행<br/>- MTTD/MTTA/MTTR 기록<br/>- 개선 과제 이슈 등록"]
 ```
 
 ### 9.2 관측 및 알림 파이프라인
@@ -1185,10 +1187,10 @@ flowchart LR
     end
 
     subgraph "Prometheus 관측 (v2)"
-        C["Prometheus Server\n(30s Pull)"]
-        D["Recording Rules\n(SLI 계산)"]
-        E["Alert Rules\n(SLO 위반 감지)"]
-        F["Grafana Dashboards\n(4개 대시보드)"]
+        C["Prometheus Server<br/>(30s Pull)"]
+        D["Recording Rules<br/>(SLI 계산)"]
+        E["Alert Rules<br/>(SLO 위반 감지)"]
+        F["Grafana Dashboards<br/>(4개 대시보드)"]
     end
 
     subgraph "CloudWatch 관측 (보조)"
@@ -1198,7 +1200,7 @@ flowchart LR
 
     subgraph "알림"
         I["Alertmanager"]
-        J["SNS -> Lambda"]
+        J["SNS → Lambda"]
         K["Discord"]
     end
 
@@ -1241,13 +1243,13 @@ Internet
 |  AZ-a: AI EC2 (t4g.small)                  |
 |    <-- [SCN-AI-DOWN] 인스턴스 중단          |
 +-----+---------------------------------------+
-      | Cross-AZ 통신 (AZ-c -> AZ-a)
+      | Cross-AZ 통신 (AZ-c → AZ-a)
       | <-- [SCN-CROSS-AZ] 네트워크 단절 주입 지점
       v
 +---------------------------------------------+
 |  Private Subnet (DB)                        |
 |                                             |
-|  AZ-a: RDS Proxy -> RDS PostgreSQL          |
+|  AZ-a: RDS Proxy → RDS PostgreSQL          |
 |    <-- [SCN-RDS-FAULT] RDS 재부팅           |
 +---------------------------------------------+
 ```
@@ -1268,7 +1270,7 @@ Internet
 | 섹션 | 기재 내용 | 첨부 |
 |------|----------|------|
 | 장애 개요 | 발생 시각, 영향 범위, 사용자 영향, 지속 시간 | Grafana 스크린샷 |
-| 타임라인 | 장애 발생 -> 탐지 -> 대응 시작 -> 완화 -> 정상화 시각 순 | - |
+| 타임라인 | 장애 발생 → 탐지 → 대응 시작 → 완화 → 정상화 시각 순 | - |
 | 탐지 근거 | 어떤 Grafana 대시보드/Prometheus Alert에서 장애를 인지했는지 | SLI 지표 추이 전/중/후 |
 | 대응 내역 | 조치 시각, 실행 명령어, 의사결정 사유 | 조치 결과 화면 |
 | 복구 확인 | sli:availability 복귀, Error Budget 안정화, 헬스체크 결과 | 정상화 증빙 |
@@ -1280,9 +1282,9 @@ Internet
 
 | 지표 | 정의 | 측정 기준 |
 |------|------|----------|
-| MTTD (Mean Time To Detect) | 장애 발생 -> 최초 알람 발생까지 | FIS 실험 시작 시각 - Prometheus Alert 최초 발화 시각 |
-| MTTA (Mean Time To Acknowledge) | 최초 알람 -> IC 상황 인지까지 | Alert 시각 - Discord 확인 응답 시각 |
-| MTTR (Mean Time To Recover) | 장애 발생 -> 정상화 확인까지 | FIS 실험 시작 시각 - sli:availability:5m SLO 복귀 시각 |
+| MTTD (Mean Time To Detect) | 장애 발생 → 최초 알람 발생까지 | FIS 실험 시작 시각 - Prometheus Alert 최초 발화 시각 |
+| MTTA (Mean Time To Acknowledge) | 최초 알람 → IC 상황 인지까지 | Alert 시각 - Discord 확인 응답 시각 |
+| MTTR (Mean Time To Recover) | 장애 발생 → 정상화 확인까지 | FIS 실험 시작 시각 - sli:availability:5m SLO 복귀 시각 |
 
 ---
 
@@ -1303,7 +1305,7 @@ Internet
 | 순서 | 실험 | 강도 | 목적 |
 |------|------|------|------|
 | 1 | SCN-EC2-CPU (50%) | 저강도 | Prometheus Alert 발화 시점 확인, Grafana 반응 검증 |
-| 2 | SCN-EC2-CPU (70%) | 중강도 | 지연 -> 5xx 전파 경로 확인, SLI 변화 관측 |
+| 2 | SCN-EC2-CPU (70%) | 중강도 | 지연 → 5xx 전파 경로 확인, SLI 변화 관측 |
 | 3 | SCN-EC2-MEM (80%) | 중강도 | JVM Heap/Host Memory 경보 분리 검증 |
 | 4 | SCN-NET-IMP (100ms) | 저강도 | 네트워크 지연 기준선 확인 |
 | 5 | SCN-NET-IMP (200ms) | 중강도 | DB Pool 영향 확인, Error Budget 소모 추이 |
@@ -1347,19 +1349,19 @@ Internet
 
 - 결정: 5xx 알람, CPU/Memory 알람 등 시나리오별 최적 Stop Condition 지정
 - 근거: 범용 알람 하나로 모든 실험을 중단하면, 의도된 실험까지 조기 종료될 수 있음
-- 대안: 모든 실험에 동일 Stop Condition -> 실험 특성을 반영하지 못함
+- 대안: 모든 실험에 동일 Stop Condition → 실험 특성을 반영하지 못함
 
 ### ADR-003: Cross-AZ 시나리오를 별도 분리
 
-- 결정: Backend(AZ-c) <-> RDS(AZ-a) 간 Cross-AZ 통신 장애를 독립 시나리오로 정의
+- 결정: Backend(AZ-c) ↔ RDS(AZ-a) 간 Cross-AZ 통신 장애를 독립 시나리오로 정의
 - 근거: Re:Fit의 가장 치명적인 구조적 리스크이며, 이 실험 결과가 Multi-AZ 전환 의사결정의 정량적 근거가 됨
-- 대안: 네트워크 시나리오에 포함 -> Cross-AZ 특수성이 희석됨
+- 대안: 네트워크 시나리오에 포함 → Cross-AZ 특수성이 희석됨
 
 ### ADR-004: 복합 장애 시 DB 안정화를 CPU 완화보다 우선
 
 - 결정: SCN-CASCADE 대응 시 DB Pool 소진 방지를 1순위로 지정
 - 근거: DB Pool 소진은 즉시 전면 장애(5xx)로 이어지지만, CPU 과부하는 지연으로 먼저 나타나 대응 시간 확보 가능
-- 대안: CPU 완화 우선 -> DB Pool 고갈 시 복구가 더 어려움
+- 대안: CPU 완화 우선 → DB Pool 고갈 시 복구가 더 어려움
 
 ### ADR-005: 침해사고 경험을 시나리오 설계에 반영
 
@@ -1371,13 +1373,13 @@ Internet
 
 - 결정: FIS 실험 시 Grafana 대시보드와 Prometheus SLI를 1차 관측 도구로, CloudWatch를 Stop Condition 및 보조 도구로 사용
 - 근거: Prometheus 30초 수집 주기가 CloudWatch 1분 대비 2배 빠르고, Recording Rules로 SLI가 상시 계산되어 장애 영향을 실시간으로 정량화할 수 있음
-- 대안: CloudWatch 단독 사용 -> SLI 계산이 배포 시점에만 가능하고 반응 속도 느림
+- 대안: CloudWatch 단독 사용 → SLI 계산이 배포 시점에만 가능하고 반응 속도 느림
 
 ---
 
 ## 참고 자료
 
-- AWS Fault Injection Service 공식 문서: https://docs.aws.amazon.com/fis/latest/userguide/what-is.html
-- AWS FIS 실험 템플릿 예제: https://github.com/adhorn/aws-fis-experiment-templates
-- AWS FIS Best Practices (Devoteam): https://www.devoteam.com/expert-view/aws-fault-injection-simulator-best-practices/
-- AWS 부분 장애 시뮬레이션 블로그: https://aws.amazon.com/blogs/mt/simulating-partial-failures-with-aws-fault-injection-service/
+- [AWS Fault Injection Service 공식 문서](https://docs.aws.amazon.com/fis/latest/userguide/what-is.html)
+- [AWS FIS 실험 템플릿 예제](https://github.com/adhorn/aws-fis-experiment-templates)
+- [AWS FIS Best Practices (Devoteam)](https://www.devoteam.com/expert-view/aws-fault-injection-simulator-best-practices/)
+- [AWS 부분 장애 시뮬레이션 블로그](https://aws.amazon.com/blogs/mt/simulating-partial-failures-with-aws-fault-injection-service/)
