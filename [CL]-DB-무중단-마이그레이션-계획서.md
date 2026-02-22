@@ -1,55 +1,34 @@
-## 목차
-1. [목적과 완료 기준](#1-목적과-완료-기준)
-2. [전환 방식 (DMS Full Load + CDC)](#2-전환-방식-dms-full-load--cdc)
-3. [사전 설정 (Source/Target/DMS)](#3-사전-설정-sourcetargetdms)
-4. [DMS 생성 및 실행 절차](#4-dms-생성-및-실행-절차)
-5. [컷오버 상세 절차](#5-컷오버-상세-절차)
-6. [정합성 검증 절차](#6-정합성-검증-절차)
-7. [모니터링/중단 기준](#7-모니터링중단-기준)
-8. [롤백 절차](#8-롤백-절차)
-9. [운영 체크리스트](#9-운영-체크리스트)
+# RDS PostgreSQL -> RDS PostgreSQL 무중단 마이그레이션 실행 계획서
+
+## 1. 목적
+기존 RDS PostgreSQL(Source)을 신규 RDS PostgreSQL(Target)으로 AWS DMS(Full Load + CDC) 기반으로 전환합니다. 목표는 서비스 중단 최소화와 데이터 정합성 보장입니다.
 
 ---
 
-## 1. 목적과 완료 기준
-
-### 1.1 목적
-EC2 PostgreSQL(Source) 데이터를 Amazon RDS PostgreSQL(Target)로 AWS DMS를 사용해 무중단에 가깝게 이전합니다.
-
-### 1.2 완료 기준
-- DMS Task가 `full-load-and-cdc`로 안정 실행 중입니다.
-- 컷오버 후 핵심 API 오류율/지연이 기준 범위 내입니다.
-- 정합성 검증에서 누락/중복/참조 위반이 0건입니다.
-
-### 1.3 실패 기준
-- 컷오버 후 5분 내 오류율 급증이 회복되지 않습니다.
-- CDC 지연이 임계치(10초) 이내로 수렴하지 않습니다.
-- 정합성 검증에서 치명 불일치가 발생합니다.
-
----
-
-## 2. 전환 방식 (DMS Full Load + CDC)
+## 2. 전환 방식
+전환은 아래 순서로 수행합니다.
 
 1. Full Load
-- DMS가 Source 전체 데이터를 Target으로 적재합니다.
+- Source RDS의 기존 데이터를 Target RDS로 초기 적재합니다.
 
 2. CDC
-- Full Load 이후 변경분을 지속 복제합니다.
+- Full Load 이후 Source RDS 변경분을 Target RDS로 지속 반영합니다.
 
 3. Cutover
-- CDC 지연이 임계치 이내일 때 앱 DB endpoint를 Target으로 전환합니다.
+- CDC 지연이 안정권일 때 애플리케이션 DB endpoint를 Target(RDS 또는 RDS Proxy)로 전환합니다.
 
 원칙:
-- 컷오버 전 기준 시스템은 Source입니다.
-- 컷오버 성공 전까지 Source 경로를 절대 제거하지 않습니다.
+- 컷오버 전 기준 시스템은 Source RDS입니다.
+- 컷오버 성공 전까지 Source 경로는 유지합니다.
 
 ---
 
-## 3. 사전 설정 (Source/Target/DMS)
+## 3. 사전 설정
 
-## 3.1 Source PostgreSQL 파라미터
-CDC를 위해 Source에 다음이 필요합니다.
+## 3.1 Source RDS 설정
+CDC를 위해 Source RDS 파라미터 그룹 점검이 필요합니다.
 
+필수 점검 SQL:
 ```sql
 SHOW wal_level;
 SHOW max_replication_slots;
@@ -57,18 +36,36 @@ SHOW max_wal_senders;
 SHOW wal_keep_size;
 ```
 
-권장값(예시):
+권장 상태:
 - `wal_level=logical`
-- `max_replication_slots >= 10`
-- `max_wal_senders >= 10`
-- `wal_keep_size`는 피크 트래픽 기준 WAL 보존 가능 용량으로 설정
+- 복제 슬롯/발신자 수 여유 확보
+- CDC 지연 구간을 견딜 WAL 보존 용량 확보
 
-주의:
-- 파라미터 변경으로 재시작이 필요하면 트래픽 저점 시간에 선반영합니다.
+운영 계획:
+1. Source RDS 파라미터 그룹 확인
+2. 부족 항목 반영
+3. 재부팅 필요 항목은 저부하 시간에 적용
+4. 적용 후 재검증
 
-## 3.2 Source 권한
-마이그레이션 계정 생성 및 권한 부여 예시:
+## 3.2 Target RDS 준비
+필수 준비:
+- 엔진 버전/확장 호환성 확인
+- 파라미터 그룹 적용
+- 보안 그룹 적용
+- 백업 보존 정책 설정
+- 필요 시 RDS Proxy 구성
 
+권한 준비 SQL:
+```sql
+CREATE ROLE dms_target_user WITH LOGIN PASSWORD '***';
+GRANT CONNECT ON DATABASE <TGT_DB> TO dms_target_user;
+GRANT USAGE, CREATE ON SCHEMA public TO dms_target_user;
+```
+
+## 3.3 DMS 접속 계정
+Source/Target 모두 DMS 전용 계정을 사용합니다.
+
+Source 권한 예시:
 ```sql
 CREATE ROLE dms_user WITH LOGIN PASSWORD '***';
 GRANT CONNECT ON DATABASE <SRC_DB> TO dms_user;
@@ -77,68 +74,45 @@ GRANT SELECT ON ALL TABLES IN SCHEMA public TO dms_user;
 ALTER DEFAULT PRIVILEGES IN SCHEMA public GRANT SELECT ON TABLES TO dms_user;
 ```
 
-복제 권한은 운영 정책에 맞게 DBA가 별도로 부여합니다.
-
-## 3.3 Target(RDS) 준비
-- RDS PostgreSQL 생성
-- 파라미터 그룹/보안 그룹 적용
-- 필요 시 RDS Proxy 생성
-- Target 계정 권한 부여
-
-```sql
-CREATE ROLE dms_target_user WITH LOGIN PASSWORD '***';
-GRANT CONNECT ON DATABASE <TGT_DB> TO dms_target_user;
-GRANT USAGE, CREATE ON SCHEMA public TO dms_target_user;
-```
-
 ## 3.4 네트워크/보안
-필수 연결:
-- DMS RI -> Source:5432
-- DMS RI -> Target:5432
+필수 통신:
+- DMS Replication Instance -> Source RDS:5432
+- DMS Replication Instance -> Target RDS:5432
 
 검증 순서:
-1. SG 규칙
+1. Security Group
 2. NACL
-3. RouteTable
-4. Endpoint test
-
-## 3.5 DMS 리소스 명명 규칙
-- RI: `refit-pg-mig-ri`
-- Source endpoint: `refit-src-pg`
-- Target endpoint: `refit-tgt-rds`
-- Task: `refit-pg-full-cdc`
+3. Route Table
+4. Endpoint 연결 테스트
 
 ---
 
-## 4. DMS 생성 및 실행 절차
+## 4. DMS 구성 및 실행
 
 ## 4.1 Replication Instance 생성
 ```bash
 aws dms create-replication-instance \
   --replication-instance-identifier refit-pg-mig-ri \
   --replication-instance-class dms.c5.large \
-  --allocated-storage 100 \
-  --engine-version 3.5.2
+  --allocated-storage 100
 ```
 
 권장:
-- CPU 70% 이상 지속 시 상위 클래스 검토
-- 대용량 테이블/LOB 비중 높으면 storage 상향
+- CPU 70% 이상 지속 시 인스턴스 상향
+- 대용량/고변경 테이블 많으면 스토리지 상향
 
 ## 4.2 Endpoint 생성
-
 Source endpoint:
 ```bash
 aws dms create-endpoint \
-  --endpoint-identifier refit-src-pg \
+  --endpoint-identifier refit-src-rds \
   --endpoint-type source \
   --engine-name postgres \
-  --server-name <SRC_HOST> \
+  --server-name <SRC_RDS_ENDPOINT> \
   --port 5432 \
   --database-name <SRC_DB> \
   --username dms_user \
-  --password '<SRC_PW>' \
-  --extra-connection-attributes "heartbeatEnable=true;heartbeatSchema=public"
+  --password '<SRC_PW>'
 ```
 
 Target endpoint:
@@ -147,12 +121,11 @@ aws dms create-endpoint \
   --endpoint-identifier refit-tgt-rds \
   --endpoint-type target \
   --engine-name postgres \
-  --server-name <RDS_ENDPOINT> \
+  --server-name <TGT_RDS_ENDPOINT> \
   --port 5432 \
   --database-name <TGT_DB> \
   --username dms_target_user \
-  --password '<TGT_PW>' \
-  --extra-connection-attributes "afterConnectScript=SET statement_timeout=0;"
+  --password '<TGT_PW>'
 ```
 
 연결 테스트:
@@ -162,75 +135,16 @@ aws dms test-connection --replication-instance-arn <RI_ARN> --endpoint-arn <TGT_
 ```
 
 성공 조건:
-- 두 테스트 모두 `successful`
+- 두 Endpoint 모두 `successful`
 
-## 4.3 Table mapping 파일 작성
-`table-mappings.json`
-```json
-{
-  "rules": [
-    {
-      "rule-type": "selection",
-      "rule-id": "1",
-      "rule-name": "include-public",
-      "object-locator": {
-        "schema-name": "public",
-        "table-name": "%"
-      },
-      "rule-action": "include"
-    },
-    {
-      "rule-type": "selection",
-      "rule-id": "2",
-      "rule-name": "exclude-temp",
-      "object-locator": {
-        "schema-name": "public",
-        "table-name": "tmp_%"
-      },
-      "rule-action": "exclude"
-    }
-  ]
-}
-```
+## 4.3 Table Mapping / Task Settings
+- `table-mappings.json`: 핵심 테이블 include, 임시/백업 테이블 exclude
+- `task-settings.json`: `full-load-and-cdc`, validation enabled, error logging enabled
 
-## 4.4 Task settings 파일 작성
-`task-settings.json`
-```json
-{
-  "TargetMetadata": {
-    "SupportLobs": true,
-    "FullLobMode": false,
-    "LimitedSizeLobMode": true,
-    "LobMaxSize": 256,
-    "ParallelLoadThreads": 0
-  },
-  "FullLoadSettings": {
-    "TargetTablePrepMode": "DO_NOTHING",
-    "MaxFullLoadSubTasks": 8,
-    "CommitRate": 10000,
-    "TransactionConsistencyTimeout": 600
-  },
-  "Logging": {
-    "EnableLogging": true
-  },
-  "ValidationSettings": {
-    "EnableValidation": true,
-    "ValidationMode": "ROW_LEVEL"
-  },
-  "ErrorBehavior": {
-    "DataErrorPolicy": "LOG_ERROR",
-    "TableErrorPolicy": "SUSPEND_TABLE",
-    "ApplyErrorDeletePolicy": "IGNORE_RECORD",
-    "ApplyErrorInsertPolicy": "LOG_ERROR",
-    "ApplyErrorUpdatePolicy": "LOG_ERROR"
-  }
-}
-```
-
-## 4.5 Task 생성/시작
+## 4.4 Task 생성 및 시작
 ```bash
 aws dms create-replication-task \
-  --replication-task-identifier refit-pg-full-cdc \
+  --replication-task-identifier refit-rds-to-rds-full-cdc \
   --migration-type full-load-and-cdc \
   --source-endpoint-arn <SRC_ENDPOINT_ARN> \
   --target-endpoint-arn <TGT_ENDPOINT_ARN> \
@@ -243,49 +157,59 @@ aws dms start-replication-task \
   --start-replication-task-type start-replication
 ```
 
-## 4.6 실행 중 관측 항목
-필수 CloudWatch 지표:
+---
+
+## 5. Full Load + CDC 운영 기준
+
+## 5.1 Full Load 완료 기준
+- 대상 테이블 Full Load 100%
+- 치명 오류 없음
+
+## 5.2 CDC 안정화 기준
+컷오버 전 다음 조건을 만족해야 합니다.
+- `CDCLatencySource <= 10초`
+- `CDCLatencyTarget <= 10초`
+- 최소 10분 이상 안정 유지
+
+모니터링 지표:
 - `CDCLatencySource`
 - `CDCLatencyTarget`
 - `CDCIncomingChanges`
-- `FullLoadThroughputRowsSource`
-- `FullLoadThroughputRowsTarget`
 
-판단 기준:
-- Full Load 완료 후 CDC 지연이 안정적으로 내려와야 합니다.
-- 특정 테이블 지연이 계속되면 해당 테이블 분리 Task를 즉시 검토합니다.
-
----
-
-## 5. 컷오버 상세 절차
-
-## 5.1 시작 조건
-- Task 상태: `running`
-- Full Load 완료
-- `CDCLatencySource <= 10s`
-- `CDCLatencyTarget <= 10s`
-- 사전 정합성 샘플 검증 통과
-
-## 5.2 분 단위 실행 순서
-- T-15m: 운영 채널 공지, 책임자 콜체인 활성화
-- T-10m: 배치/컨슈머 쓰기 중지 준비
-- T-5m: 쓰기 드레인 적용
-- T-3m: CDC 지연 및 Task error 최종 확인
-- T-2m: 핵심 테이블 count 샘플 확인
-- T0: 앱 DB endpoint를 Target(RDS/Proxy)로 변경 및 배포
-- T+3m: 헬스체크 + 핵심 API 스모크 테스트
-- T+10m: 정합성 샘플 검증
-- T+30m: 안정화 확인 후 1차 완료 선언
-
-## 5.3 전환 후 운영
-- DMS Task는 즉시 종료하지 않고 안정화 구간 동안 유지합니다.
-- 이상 징후가 없으면 종료 시점을 별도 승인 후 결정합니다.
+지연 확인 예시:
+```bash
+aws cloudwatch get-metric-statistics \
+  --namespace AWS/DMS \
+  --metric-name CDCLatencySource \
+  --dimensions Name=ReplicationTaskIdentifier,Value=refit-rds-to-rds-full-cdc \
+  --statistics Maximum \
+  --period 60 \
+  --start-time <START_UTC> \
+  --end-time <END_UTC>
+```
 
 ---
 
-## 6. 정합성 검증 절차
+## 6. 컷오버 절차
 
-## 6.1 필수 SQL
+1. 운영 채널에 컷오버 시작 공지
+2. 쓰기 드레인 적용(배치/컨슈머 일시 중지)
+3. CDC 지연/Task 상태 최종 확인
+4. 애플리케이션 DB endpoint를 Target으로 전환
+5. 애플리케이션 재배포
+6. 헬스체크 + 핵심 API 스모크 테스트
+7. 정합성 샘플 검증
+8. 30분 집중 모니터링
+
+컷오버 성공 기준:
+- 핵심 API 정상
+- 오류율/지연 정상 범위
+- 정합성 검증 통과
+
+---
+
+## 7. 정합성 검증 SQL
+
 건수 검증:
 ```sql
 SELECT COUNT(*) FROM source_table;
@@ -318,53 +242,32 @@ WHERE p.id IS NULL
 LIMIT 100;
 ```
 
-## 6.2 시퀀스 동기화 검증 (중요)
-컷오버 후 `SERIAL/BIGSERIAL` 충돌 방지를 위해 sequence 값을 확인합니다.
-
+시퀀스 보정:
 ```sql
-SELECT pg_get_serial_sequence('target_table','id') AS seq_name;
 SELECT setval('target_table_id_seq', (SELECT MAX(id) FROM target_table) + 1, false);
 ```
 
-## 6.3 승인 기준
-- 누락 0건
-- 중복 0건
-- 참조 위반 0건
+검증 통과 기준:
+- 누락/중복/FK 위반 0건
 - 시퀀스 충돌 없음
-- 핵심 API 쓰기/읽기 정상
 
 ---
 
-## 7. 모니터링/중단 기준
+## 8. 실패 기준 및 롤백
 
-## 7.1 필수 모니터링
-- 앱: `sli:availability:5m`, `sli:error_rate:5m`, `sli:latency:p95:5m`
-- DB: 연결 수, CPU, free memory
-- DMS: CDC latency/source throughput/task error
+실패 기준:
+- 컷오버 후 5분 내 오류율 급증 지속
+- CDC 지연 임계치 회복 실패
+- 정합성 검증 실패
 
-## 7.2 중단(Freeze) 기준
-- 오류율 급증이 5분 이상 지속
-- DB timeout 증가 추세 지속
-- CDC 지연 임계 초과 상태 지속
-- 정합성 불일치 발견
-
-## 7.3 Freeze 시 조치
-1. 추가 전환 작업 중단
-2. 롤백 여부 5분 내 결정
-3. 결정 즉시 운영 채널 공지
-
----
-
-## 8. 롤백 절차
-
-1. 앱 DB endpoint를 Source로 즉시 복귀
+롤백 절차:
+1. 앱 DB endpoint를 Source RDS로 복귀
 2. 애플리케이션 재배포
 3. 헬스체크/핵심 API 확인
-4. 장애 공지 업데이트
-5. 실패 원인 정리 및 재시도 계획 확정
+4. 운영 채널 공지
 
 롤백 완료 기준:
-- Source 경로에서 서비스 정상
+- Source 경로 서비스 정상
 - 오류율/지연 정상화
 - 추가 데이터 손상 없음
 
@@ -372,20 +275,20 @@ SELECT setval('target_table_id_seq', (SELECT MAX(id) FROM target_table) + 1, fal
 
 ## 9. 운영 체크리스트
 
-### 9.1 컷오버 전
-- [ ] Source WAL 설정 확인
-- [ ] DMS endpoint test 성공
-- [ ] Full Load 100% 완료
-- [ ] CDC latency 임계 이내
-- [ ] 롤백 스크립트/절차 리허설
+컷오버 전:
+- [ ] Source RDS 파라미터 적용 확인
+- [ ] Endpoint test 성공
+- [ ] Full Load 완료
+- [ ] CDC 지연 안정화
+- [ ] 롤백 절차 리허설
 
-### 9.2 컷오버 중
+컷오버 중:
 - [ ] 쓰기 드레인 적용
 - [ ] 최종 CDC 확인
-- [ ] endpoint 전환 및 배포 완료
-- [ ] 핵심 API 스모크 테스트 통과
+- [ ] endpoint 전환/재배포
+- [ ] 스모크 테스트 통과
 
-### 9.3 컷오버 후
+컷오버 후:
 - [ ] 정합성/시퀀스 검증 완료
 - [ ] 30분 집중 모니터링 통과
-- [ ] 결과 보고 및 후속 이슈 등록
+- [ ] 결과 기록
