@@ -54,7 +54,7 @@
 
   ---
 
-  ## 4.1 현직자 검색 쿼리 개선 (측정 완료)
+  ## 4.1 현직자 검색 쿼리 개선 (개선 완료)
 
   ### 4.1.1 기존 쿼리 구조
 ```
@@ -129,7 +129,7 @@
   ---
 
   ### 케이스 B: 키워드 매칭 안됨 (naver)
-  <img width="928" height="694" alt="image" src="https://github.com/user-attachments/assets/a115abdd-2866-4b8f-bf63-6aa433c2f49d" />
+<img width="928" height="694" alt="image" src="https://github.com/user-attachments/assets/a115abdd-2866-4b8f-bf63-6aa433c2f49d" />
 
   #### K6 부하테스트 결과 요약
 
@@ -158,6 +158,8 @@
   - 목록 조회 DTO Projection 전환
   - jobs/skills IN 배치 조회 유지 (N+1 완화)
   - 검색 패턴 변경: ILIKE '%keyword%' → keyword% (접두 검색)
+
+  ---
 
   ### 4.1.3 측정 결과 정리
 
@@ -192,15 +194,18 @@
 
   | 케이스 | Avg | P95 | RPS |
   |---|---:|---:|---:|
-  | java | 1.31s | 1.53s | 19.64 |
-  | naver | 928.67ms | 1.36s | 26.38 |
-
+  | java | 1.01s | 1.47s | 24.48 |
+  | naver | 986.82ms | 1.31s | 25.06 |
   - 해석:
-      - naver 미매칭 케이스의 병목(수십 초 수준) 해소
-      - java 매칭 케이스도 안정적으로 개선
-      - 두 케이스 모두 threshold 내로 안정화
+    - java, naver 모두 p95 1초대 수준으로 안정화
+    - 미매칭(naver)의 병목(수십 초) 문제를 해소
+    - 두 케이스 모두 threshold 내 유지
+  **Grafana 캡처 (최종 적용안)**
+  - `java` 케이스
+    - <img width="900" height="700" alt="image" src="https://github.com/user-attachments/assets/d9bd20e1-eec2-4e67-b76e-c4bb79f4e9ce" />
+  - `naver` 케이스
+    - <img width="900" height="700" alt="image" src="https://github.com/user-attachments/assets/e7035e4d-e900-4db0-b7ac-d27b449fb93b" />
 
-  ———
 
   ### 4.1.4 최종 적용 방향
 
@@ -215,7 +220,7 @@
       - Redis 캐시(negative cache 포함) 도입 시 미매칭 반복 요청 추가 최적화
       - 검색 옵션 분리(빠른 검색 / 확장 검색) 검토
 
-  ———
+  ---
 
   ### 4.1.5 주의사항
 
@@ -227,7 +232,7 @@
   - 기능 요구가 “포함 검색 + 자기소개 검색”까지 필요하면
       - 성능/정확도 트레이드오프를 고려한 별도 검색 전략(옵션화/고급 검색) 검토 필요
 
-  ———
+  ---
 
 
   ---
