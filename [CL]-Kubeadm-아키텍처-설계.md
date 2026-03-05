@@ -42,6 +42,91 @@
 ---
 
 ## 3. 클러스터 내 구성요소 및 배치 이유
+### 아키텍처 다이어그램
+
+비용 효율성을 고려해 통합된 워커 노드 구조와 단일 노드 기반의 Redis/Kafka 배치가 반영된 다이어그램입니다.
+
+```mermaid
+graph TD
+    %% 사용자 및 외부 접점
+    User([User / Client])
+
+    subgraph AWS_Layer [AWS Cloud Infrastructure]
+        %% 프론트엔드 및 진입점
+        subgraph Frontend_Entry [Frontend & Load Balancer]
+            FE[S3 + CloudFront + Lambda]
+            ALB[AWS ALB]
+        end
+
+        %% 외부 연동 자원
+        subgraph External_Resources [External Data & AI Engine]
+            RDS[(Amazon RDS)]
+            RunPod[RunPod / LLM API]
+        end
+
+        %% K8s 클러스터
+        subgraph K8s_Cluster [Kubernetes Cluster kubeadm]
+
+            %% 컨트롤 플레인
+            subgraph CP_Node [Control Plane: t3.medium x 1]
+                K8s_API[API Server / etcd / Controller]
+            end
+
+            %% 인그레스 컨트롤러
+            subgraph Ingress_Layer [Ingress Layer]
+                Ingress[Nginx Ingress]
+            end
+
+            %% 통합 워커 노드 풀
+            subgraph Worker_Group [Worker Node Pool: t3.large x 2 ~ 3]
+
+                %% 애플리케이션 컴포넌트
+                subgraph App_Pods [Stateless App Pods]
+                    BE(BE 파드: Spring Boot<br/>HPA: 2 ~ 5개)
+                    AI(AI 파드: FastAPI<br/>HPA: 1 ~ 2개)
+                end
+
+                %% 인프라 및 운영 컴포넌트
+                subgraph Infra_Pods [Stateful & Ops Pods]
+                    Redis[(Redis: Session & Pub/Sub<br/>Single Pod + EBS PV)]
+                    Kafka[(Kafka: AI Task Queue<br/>Single Pod + EBS PV)]
+                    Ops[Ops: Monitoring & GitOps<br/>PLG Stack, Argo CD]
+                end
+            end
+        end
+    end
+
+    %% 트래픽 흐름
+    User -->|Static Assets| FE
+    User -->|API & WS Requests| ALB
+    ALB --> Ingress
+    Ingress -->|/api, /ws| BE
+    Ingress -->|/predict| AI
+
+    %% 서비스 논리 처리
+    BE <-->|Pub/Sub, Chat Session| Redis
+    BE <-->|Produce/Consume| Kafka
+    AI <-->|Consume/Produce| Kafka
+
+    %% 외부 연동
+    BE -->|RDBMS Query| RDS
+    AI -->|Model Predict| RunPod
+
+    %% 관리 통신망
+    Ops -.->|Sync/Metrics| App_Pods
+    Ops -.->|State Control| K8s_API
+
+    %% 스타일 설정
+    classDef aws fill:#FF9900,stroke:#232F3E,stroke-width:2px,color:black,font-weight:bold;
+    classDef k8s fill:#326CE5,stroke:#fff,stroke-width:2px,color:white;
+    classDef pod fill:#E5F5FA,stroke:#00A2CC,stroke-width:2px,color:black;
+    classDef database fill:#FFE2ED,stroke:#FF4081,stroke-width:2px,color:black;
+
+    class ALB,FE,RDS,RunPod aws;
+    class K8s_API,Ingress k8s;
+    class BE,AI,Ops pod;
+    class Redis,Kafka database;
+```
 
 ### 클러스터 내부 배치
 
