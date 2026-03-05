@@ -270,7 +270,7 @@ graph TD
 - HPA 스케일링 이벤트
 - AI 분석 Kafka lag
 
-### 알람 (Alertmanager → Slack)
+### 알람 (Alertmanager → Discord)
 
 - Pod CrashLoopBackOff 5분 지속
 - 5xx 에러율 1분 내 5% 초과
