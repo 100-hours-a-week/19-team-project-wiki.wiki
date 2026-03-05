@@ -265,15 +265,17 @@ affinity:
       topologyKey: "kubernetes.io/hostname"
 ```
 
-### 4.4 Node Autoscaling (Cluster Autoscaler + ASG)
+### 4.4 Pod 스케일링 전략
 
-초기에는 Worker 2대 고정으로 운영하되, 공채 피크 시즌 대응을 위해 Cluster Autoscaler와 ASG를 연동합니다. 트래픽 증가가 예측 가능한 Re-Fit의 특성상, HPA로 Pod를 최대치까지 확장한 후 Pending Pod가 발생하는 시점에 노드를 추가하는 전략입니다.
+Worker Node는 2대 고정으로 운영합니다. kubeadm 환경에서 ASG + Cluster Autoscaler를 구성하려면 AWS 노드 프로비저닝 설정이 별도로 필요하고, 공채 시즌처럼 **트래픽 급증 패턴이 예측 가능한 경우** Node 자동 확장보다 HPA와 Deployment replicas 조정으로 대응하는 것이 더 단순하고 실효성이 높습니다.
 
-| 단계 | Worker 수 | 조건 |
-|:-----|:---------|:-----|
-| 상시 | 2대 | HPA Pod 확장만으로 처리 가능한 수준 |
-| 공채 시즌 예비 | 3대 | 마감 3일 전 Scheduled Scaling으로 사전 확장 |
-| 공채 피크 | 최대 4대 | Pending Pod 발생 시 Cluster Autoscaler 자동 확장 |
+Node 2대(8 vCPU / 32Gi) 내에서 BE/AI Proxy의 Pod 수를 HPA와 Scheduled Scaling으로 탄력적으로 운영합니다. Node 자원이 부족해지면 `kubectl scale` 또는 ArgoCD values 수정으로 수동 증설합니다.
+
+| 단계 | BE replicas | AI Proxy replicas | 방식 |
+|:-----|:-----------|:-----------------|:-----|
+| 상시 | 3 | 2 | HPA minReplicas |
+| 공채 시즌 예비 | 5 | 3 | Scheduled Scaling (CronJob으로 minReplicas 조정) |
+| 공채 피크 | 최대 12 | 최대 8 | HPA maxReplicas 상한까지 자동 확장 |
 
 <br>
 
