@@ -699,7 +699,7 @@ etcd는 CronJob으로 6시간마다 `etcdctl snapshot save` → S3(`refit-k8s-ba
 
 ### 12.1 GitOps 전략
 
-> <strong>GitHub Actions는 CI만, ArgoCD는 CD만 담당합니다. Git이 Single Source of Truth입니다.</strong>
+> <strong>GitHub Actions는 CI만, ArgoCD는 CD만 담당합니다.</strong>
 
 기존 Docker/ASG 배포는 Actions 하나가 빌드 ~ 서버 배포까지 처리했습니다. 클러스터 실제 상태와 코드 저장소의 일치를 보장할 수 없었습니다.
 
