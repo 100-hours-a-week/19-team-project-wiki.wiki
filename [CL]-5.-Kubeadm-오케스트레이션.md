@@ -1,12 +1,14 @@
+# K8s 도입 설계 문서
+
 ## 목차
 
-**Part 1. 도입 배경 및 필요성**
+<strong>Part 1. 도입 배경 및 필요성</strong>
 
 - [1. 서비스 특성 및 현황](#1-서비스-특성-및-현황)
 - [2. 기존 아키텍처의 한계](#2-기존-아키텍처의-한계)
 - [3. 주요 요구사항 및 기대효과](#3-주요-요구사항-및-기대효과)
 
-**Part 2. 클러스터 아키텍처 설계**
+<strong>Part 2. 클러스터 아키텍처 설계</strong>
 
 - [4. 클러스터 구성 요소 및 전환 범위](#4-클러스터-구성-요소-및-전환-범위)
 - [5. 노드 구성 및 적정 용량 산정](#5-노드-구성-및-적정-용량-산정)
@@ -14,13 +16,13 @@
 - [7. Ingress 설계 (ingress-nginx + AWS ALB)](#7-ingress-설계-ingress-nginx--aws-alb)
 - [8. 모니터링 전략 (OTel + PLG)](#8-모니터링-전략-otel--plg)
 
-**Part 3. 워크로드 운영 전략**
+<strong>Part 3. 워크로드 운영 전략</strong>
 
 - [9. 헬스체크 및 Probe 설계](#9-헬스체크-및-probe-설계)
 - [10. 오토스케일링 전략](#10-오토스케일링-전략)
 - [11. 장애 대응 전략](#11-장애-대응-전략)
 
-**Part 4. 기술 명세**
+<strong>Part 4. 기술 명세</strong>
 
 - [12. CI/CD 배포 자동화](#12-cicd-배포-자동화)
 - [13. 자원 할당 및 격리 정책 (ResourceQuota · LimitRange)](#13-자원-할당-및-격리-정책-resourcequota--limitrange)
@@ -33,7 +35,7 @@
 
 ### 1.1 Re-Fit 서비스 개요
 
-> **커피챗(WebSocket 채팅)과 AI 이력서 분석을 결합한 취업 지원 플랫폼**
+> <strong>커피챗(WebSocket 채팅)과 AI 이력서 분석을 결합한 취업 지원 플랫폼</strong>
 
 | 항목 | 내용 |
 |:-----|:-----|
@@ -44,7 +46,7 @@
 
 ### 1.2 트래픽 현황
 
-> **채용 시즌(3 ~ 4월, 9 ~ 10월)에 트래픽이 평시 대비 5 ~ 7배 급증하는 계절성 패턴**
+> <strong>채용 시즌(3 ~ 4월, 9 ~ 10월)에 트래픽이 평시 대비 5 ~ 7배 급증하는 계절성 패턴</strong>
 
 | 종류 | 비시즌 | 채용 시즌 (Peak) |
 |:-----|:------|:---------------|
@@ -58,19 +60,19 @@
 
 두 가지 특수성이 이후 모든 인프라 설계 결정의 출발점이 됩니다.
 
-**① 채팅이 서비스의 핵심 부하다**
+<strong>① 채팅이 서비스의 핵심 부하다</strong>
 
-WebSocket은 장기 연결을 유지해야 합니다. Pod 종료 시 연결이 끊어지면 사용자가 즉각 체감하므로, 인프라 설계에서 **WebSocket 연결 안정성**이 최우선입니다.
+WebSocket은 장기 연결을 유지해야 합니다. Pod 종료 시 연결이 끊어지면 사용자가 즉각 체감하므로, 인프라 설계에서 <strong>WebSocket 연결 안정성</strong>이 최우선입니다.
 
-**② AI 분석 요청은 예측 가능한 Burst 패턴을 갖는다**
+<strong>② AI 분석 요청은 예측 가능한 Burst 패턴을 갖는다</strong>
 
-공채 마감 1 ~ 2일 전 AI 분석 요청이 평시 대비 5 ~ 10배 급증합니다. AI 분석은 응답 시간이 수 초 ~ 수십 초에 달해, 동기 처리 시 BE 스레드가 전부 AI 응답 대기 상태에 빠져 채팅 요청조차 처리하지 못합니다. **Kafka 비동기 처리로 BE와 AI를 완전히 분리**해야 하는 이유입니다.
+공채 마감 1 ~ 2일 전 AI 분석 요청이 평시 대비 5 ~ 10배 급증합니다. AI 분석은 응답 시간이 수 초 ~ 수십 초에 달해, 동기 처리 시 BE 스레드가 전부 AI 응답 대기 상태에 빠져 채팅 요청조차 처리하지 못합니다. <strong>Kafka 비동기 처리로 BE와 AI를 완전히 분리</strong>해야 하는 이유입니다.
 
 ---
 
 ## 2. 기존 아키텍처의 한계
 
-> **성능이 아닌 운영 관리 관점의 한계 — 장애 자동 복구 부재, 수동 배포, 인스턴스 단위 확장의 비효율**
+> <strong>성능이 아닌 운영 관리 관점의 한계 — 장애 자동 복구 부재, 수동 배포, 인스턴스 단위 확장의 비효율</strong>
 
 ### 2.1 장애 감지 및 복구(Self-Healing) 부재
 
@@ -86,7 +88,7 @@ WebSocket 서비스 특성상, 배포 시점에 신규 연결 차단과 기존 �
 
 ### 2.3 인스턴스 단위 확장의 비효율
 
-> **ASG의 확장 단위(인스턴스)가 너무 커서 BE와 AI를 독립적으로 스케일링할 수 없습니다.**
+> <strong>ASG의 확장 단위(인스턴스)가 너무 커서 BE와 AI를 독립적으로 스케일링할 수 없습니다.</strong>
 
 인스턴스 기동 ~ 앱 워밍업까지 5 ~ 10분이 소요되어 트래픽 급증에 즉각 대응이 불가합니다.
 
@@ -94,7 +96,7 @@ Warm Pool으로 보완할 수 있지만, 이는 "언제 급증할지 모르니 �
 
 ### 2.4 ECS/Fargate 대신 kubeadm을 선택한 이유
 
-> **운영 규칙이 여러 AWS 서비스에 분산되는 ECS보다, 단일 K8s API로 통일 제어되는 kubeadm이 적합하다고 판단**
+> <strong>운영 규칙이 여러 AWS 서비스에 분산되는 ECS보다, 단일 K8s API로 통일 제어되는 kubeadm이 적합합니다.</strong>
 
 Re-Fit의 전환 목적은 "같은 트래픽을 더 적은 운영 비용과 더 높은 안정성으로 처리하기 위함"입니다.
 
@@ -108,7 +110,7 @@ ECS는 Control Plane 운영 부담이 없지만, WebSocket Graceful Shutdown / �
 | 배포 이력 및 롤백 | CodeDeploy + 여러 서비스에 분산 | Git 히스토리 = 배포 이력. ArgoCD로 단일 지점 롤백 |
 | 운영 규칙 통일 | ALB / Auto Scaling / CodeDeploy / CloudWatch 각각 | Deployment · Probe · HPA · Ingress · NetworkPolicy 모두 K8s API |
 
-**트레이드오프:** kubeadm은 Control Plane을 직접 운영해야 합니다. 단일 CP + etcd 6시간 주기 S3 백업 + AMI 기반 30분 복구 절차로 관리합니다. CP 다운 시에도 Worker Pod는 그대로 동작하므로 서비스 중단이 아닌 "신규 스케줄링 불가" 상태입니다.
+<strong>트레이드오프:</strong> kubeadm은 Control Plane을 직접 운영해야 합니다. 단일 CP + etcd 6시간 주기 S3 백업 + AMI 기반 30분 복구 절차로 관리합니다. CP 다운 시에도 Worker Pod는 그대로 동작하므로 서비스 중단이 아닌 "신규 스케줄링 불가" 상태입니다.
 
 ---
 
@@ -125,15 +127,15 @@ ECS는 Control Plane 운영 부담이 없지만, WebSocket Graceful Shutdown / �
 
 ### 3.2 K8s 도입 기대효과
 
-- **운영 자동화**: 헬스체크·배포·스케일링을 K8s 제어 루프가 자동 관리
-- **서비스 연속성**: Self-Healing + 롤링 업데이트로 무중단 보장
-- **비용 효율**: Pod 단위 확장으로 유휴 인스턴스 없이 즉각 대응, BE/AI 동반 증설 제거
+- <strong>운영 자동화</strong>: 헬스체크·배포·스케일링을 K8s 제어 루프가 자동 관리
+- <strong>서비스 연속성</strong>: Self-Healing + 롤링 업데이트로 무중단 보장
+- <strong>비용 효율</strong>: Pod 단위 확장으로 유휴 인스턴스 없이 즉각 대응, BE/AI 동반 증설 제거
 
 ---
 
 # Part 2. 클러스터 아키텍처 설계
 
-> **DAU 5만, RPS ~ 500 규모 — 성능보다 운영 편의성과 비용 최적화를 최우선으로 설계**
+> <strong>DAU 5만, RPS ~ 500 규모 — 성능보다 운영 편의성과 비용 최적화를 최우선으로 설계</strong>
 
 ```mermaid
 graph TD
@@ -192,23 +194,23 @@ graph TD
 
 ### 4.1 전환 범위 결정
 
-> **"K8s가 해결해주는 문제가 있는가"를 기준으로 결정. 없다면 기존 방식을 유지합니다.**
+> <strong>"K8s가 해결해주는 문제가 있는가"를 기준으로 결정. 없다면 기존 방식을 유지합니다.</strong>
 
 | 컴포넌트 | 배치 | 근거 |
 |:---------|:-----|:-----|
-| **BE (Spring Boot)** | 클러스터 내 (Deployment) | WebSocket Pod 장애 시 채팅 사용자가 즉각 체감 → Probe로 자동 격리, HPA로 시즌 확장 |
-| **AI (FastAPI)** | 클러스터 내 (Deployment) | BE와 부하 메트릭이 달라(WebSocket 연결 수 vs Kafka lag) 독립 확장 필수 |
-| **Ingress (ingress-nginx)** | 클러스터 내 | WebSocket 타임아웃을 Ingress 리소스 단위로 세밀 제어. kubeadm 환경 완전 호환 |
-| **모니터링 (PLG)** | 클러스터 내 (DaemonSet) | OOMKilled·CrashLoopBackOff 등 내부 이벤트는 외부에서 수집 불가 |
-| **Kafka** | 클러스터 내 (Single Pod + EBS PV) | 기존 EC2 수동 운영(SSH → 재기동)을 K8s Self-Healing으로 대체. EBS PV로 메시지 영속 보장 |
-| **Redis** | 클러스터 내 (Single Pod + EBS PV) | 동일 이유. EBS PV로 세션 데이터 Pod 재시작 후에도 유지 |
-| **DB (RDS)** | 클러스터 외부 유지 | 이력서·채팅 이력 유실 불가 → RDS 자동 복구에 위임 |
-| **AI 모델 (RunPod)** | 클러스터 외부 유지 | GPU 연산 불가. Serverless로 공채 시즌에만 과금 |
-| **FE (React/Next.js)** | 클러스터 외부 유지 | CloudFront + S3가 자동 확장 → 클러스터 자원을 BE/AI에 집중 |
+| <strong>BE (Spring Boot)</strong> | 클러스터 내 (Deployment) | WebSocket Pod 장애 시 채팅 사용자가 즉각 체감 → Probe로 자동 격리, HPA로 시즌 확장 |
+| <strong>AI (FastAPI)</strong> | 클러스터 내 (Deployment) | BE와 부하 메트릭이 달라(WebSocket 연결 수 vs Kafka lag) 독립 확장 필수 |
+| <strong>Ingress (ingress-nginx)</strong> | 클러스터 내 | WebSocket 타임아웃을 Ingress 리소스 단위로 세밀 제어. kubeadm 환경 완전 호환 |
+| <strong>모니터링 (PLG)</strong> | 클러스터 내 (DaemonSet) | OOMKilled·CrashLoopBackOff 등 내부 이벤트는 외부에서 수집 불가 |
+| <strong>Kafka</strong> | 클러스터 내 (Single Pod + EBS PV) | 기존 EC2 수동 운영(SSH → 재기동)을 K8s Self-Healing으로 대체. EBS PV로 메시지 영속 보장 |
+| <strong>Redis</strong> | 클러스터 내 (Single Pod + EBS PV) | 동일 이유. EBS PV로 세션 데이터 Pod 재시작 후에도 유지 |
+| <strong>DB (RDS)</strong> | 클러스터 외부 유지 | 이력서·채팅 이력 유실 불가 → RDS 자동 복구에 위임 |
+| <strong>AI 모델 (RunPod)</strong> | 클러스터 외부 유지 | GPU 연산 불가. Serverless로 공채 시즌에만 과금 |
+| <strong>FE (React/Next.js)</strong> | 클러스터 외부 유지 | CloudFront + S3가 자동 확장 → 클러스터 자원을 BE/AI에 집중 |
 
 ### 4.2 Stateful 서비스 (Kafka, Redis) 구성 결정
 
-핵심: **이번 결정의 비교 대상은 "관리형(MSK/ElastiCache) 도입" vs "기존 EC2 기반 Kafka/Redis를 클러스터 내부로 이전"이며, 후자를 선택했습니다.**
+핵심: <strong>이번 결정의 비교 대상은 "관리형(MSK/ElastiCache) 도입" vs "기존 EC2 기반 Kafka/Redis를 클러스터 내부로 이전"이며, 후자를 선택했습니다.</strong>
 
 | 항목 | 외부 관리형 (MSK / ElastiCache) | 클러스터 내부 (Single Pod + EBS PV) |
 |:-----|:-------------------------------|:----------------------------------|
@@ -248,12 +250,12 @@ graph TD
 
 | 구분 | 스펙 | 수량 |
 |:-----|:-----|:-----|
-| **Control Plane** | t3.medium (2 vCPU / 4Gi) | 1대 |
-| **Worker Node** | t3.large (2 vCPU / 8Gi) | 2 ~ 3대 |
+| <strong>Control Plane</strong> | t3.medium (2 vCPU / 4Gi) | 1대 |
+| <strong>Worker Node</strong> | t3.large (2 vCPU / 8Gi) | 2 ~ 3대 |
 
 ### 5.2 Control Plane 사이징
 
-> **t3.medium을 선택. CP는 앱 워크로드 없이 K8s 시스템 컴포넌트만 실행하므로 고사양이 불필요합니다.**
+> <strong>t3.medium을 선택. CP는 앱 워크로드 없이 K8s 시스템 컴포넌트만 실행하므로 고사양이 불필요합니다.</strong>
 
 Re-Fit 규모(Worker 2 ~ 3대, Pod ~ 20개)에서 CP 부하를 분석했습니다.
 
@@ -264,11 +266,11 @@ Re-Fit 규모(Worker 2 ~ 3대, Pod ~ 20개)에서 CP 부하를 분석했습니�
 | API 요청 빈도 | kubelet 하트비트(10초) + HPA(15초) + ArgoCD(3분) → 초당 ~ 10건 미만 | CPU 부담 낮음 |
 | 노드·Pod 규모 | Worker 최대 3대, Pod 최대 ~ 20개 | K8s 공식 최소(2 vCPU / 2GB) 내 여유 |
 
-- **t3.small (2GB) 불가**: 시스템 컴포넌트 ~ 1.6GB 이후 잔여 400MB → etcd 스냅샷 생성(일시 ~ 500MB) 시 OOM
-- **t3.medium (4GB) 적정**: ~ 1.6GB 시스템 + ~ 1GB 운영 여유 + ~ 1.4GB OS 캐시 → 충분한 여유
-- **t3.large (8GB) 과잉**: 소규모 클러스터에서 8GB 과잉 → 월 +$37은 Worker에 투자하는 편이 효율적
+- <strong>t3.small (2GB) 불가</strong>: 시스템 컴포넌트 ~ 1.6GB 이후 잔여 400MB → etcd 스냅샷 생성(일시 ~ 500MB) 시 OOM
+- <strong>t3.medium (4GB) 적정</strong>: ~ 1.6GB 시스템 + ~ 1GB 운영 여유 + ~ 1.4GB OS 캐시 → 충분한 여유
+- <strong>t3.large (8GB) 과잉</strong>: 소규모 클러스터에서 8GB 과잉 → 월 +$37은 Worker에 투자하는 편이 효율적
 
-**단일 CP를 선택한 이유:**
+<strong>단일 CP를 선택한 이유:</strong>
 
 CP 다운 시 서비스가 죽는 게 아니라 신규 스케줄링이 불가한 상태입니다. 기존 Pod는 그대로 동작합니다.
 
@@ -283,7 +285,7 @@ HA CP(3 Master)는 etcd 쿼럼, NLB, 인증서 공유 등 운영 부담이 큰�
 
 ### 5.3 Worker Node 용량 산정 (Bottom-Up 적산)
 
-> **5가지 요소를 순서대로 적산해 노드 스펙과 수량을 결정했습니다.**
+> <strong>5가지 요소를 순서대로 적산해 노드 스펙과 수량을 결정했습니다.</strong>
 
 | 고려 요소 | 내용 |
 |:---------|:-----|
@@ -293,7 +295,7 @@ HA CP(3 Master)는 etcd 쿼럼, NLB, 인증서 공유 등 운영 부담이 큰�
 | ④ DaemonSet 오버헤드 | OTel Collector, kube-proxy, Calico — 노드당 고정 소모 |
 | ⑤ JVM vs Python 메모리 | Spring Boot는 heap을 사전 예약 → 메모리가 사이징의 제1 병목 |
 
-**Step 1. 노드당 시스템 예약 자원**
+<strong>Step 1. 노드당 시스템 예약 자원</strong>
 
 t3.large (2 vCPU = 2,000m / 8Gi) 기준
 
@@ -303,11 +305,11 @@ t3.large (2 vCPU = 2,000m / 8Gi) 기준
 | kube-proxy | 100m | 128Mi |
 | Calico (CNI) | 150m | 128Mi |
 | OS 커널 / 파일 캐시 | — | ~ 512Mi |
-| **소계** | ** ~ 350m** | ** ~ 1Gi** |
+| <strong>소계</strong> | <strong> ~ 350m</strong> | <strong> ~ 1Gi</strong> |
 
-→ 노드당 Allocatable: ** ~ 1,650m CPU / ~ 7Gi Memory**
+→ 노드당 Allocatable: <strong> ~ 1,650m CPU / ~ 7Gi Memory</strong>
 
-**Step 2. 상시 워크로드 requests (비시즌)**
+<strong>Step 2. 상시 워크로드 requests (비시즌)</strong>
 
 | 워크로드 | 수량 | CPU | Memory | 비고 |
 |:---------|:-----|:----|:-------|:-----|
@@ -319,19 +321,19 @@ t3.large (2 vCPU = 2,000m / 8Gi) 기준
 | PLG (Prometheus + Loki + Grafana) | 각 1 Pod | 600m | ~ 1Gi | |
 | ArgoCD | 1 Pod | 200m | 512Mi | |
 | OTel Collector (DaemonSet) | 노드당 1 | 200 ~ 300m | 256 ~ 384Mi | |
-| **합계** | | ** ~ 2.1 ~ 2.3 core** | ** ~ 3.9 ~ 4.2Gi** | |
+| <strong>합계</strong> | | <strong> ~ 2.1 ~ 2.3 core</strong> | <strong> ~ 3.9 ~ 4.2Gi</strong> | |
 
-**Step 3. 피크 시 HPA 확장분**
+<strong>Step 3. 피크 시 HPA 확장분</strong>
 
 | 워크로드 | 확장 | 추가 CPU | 추가 Memory |
 |:---------|:-----|:---------|:-----------|
 | BE (2→5 Pod) | +3 Pod | +750m | +1.5Gi |
 | AI (1→2 Pod) | +1 Pod | +200m | +256Mi |
-| **확장분 합계** | | **+950m** | **+ ~ 1.75Gi** |
+| <strong>확장분 합계</strong> | | <strong>+950m</strong> | <strong>+ ~ 1.75Gi</strong> |
 
-→ **피크 시 총 필요 자원: ~ 3.2 core / ~ 5.9Gi**
+→ <strong>피크 시 총 필요 자원: ~ 3.2 core / ~ 5.9Gi</strong>
 
-**Step 4. 노드 수 결정**
+<strong>Step 4. 노드 수 결정</strong>
 
 | 구성 | 총 Allocatable | 피크 시 여유 | 평가 |
 |:-----|:--------------|:-----------|:-----|
@@ -340,27 +342,27 @@ t3.large (2 vCPU = 2,000m / 8Gi) 기준
 
 비시즌 2대 운영, 채용 시즌 진입 시 3대로 확장하는 탄력적 운영이 기본입니다.
 
-**왜 t3 시리즈 / t3.large인가**
+<strong>왜 t3 시리즈 / t3.large인가</strong>
 
 | 인스턴스 | 특성 | 판단 |
 |:---------|:-----|:-----|
-| **t3 (Burstable)** | 유휴 시 CPU 크레딧 적립, 버스트 시 소진 | 최적 — 비시즌 사용률 20 ~ 30%로 크레딧 적립, 피크에 소진 |
+| <strong>t3 (Burstable)</strong> | 유휴 시 CPU 크레딧 적립, 버스트 시 소진 | 최적 — 비시즌 사용률 20 ~ 30%로 크레딧 적립, 피크에 소진 |
 | m5/m6i (범용) | 고정 CPU 성능 | 비용 과잉 (t3 대비 ~ 30% 비쌈) |
 | c5/c6i (컴퓨팅) | CPU 집약 최적 | 불필요 — AI 연산은 RunPod 외부 처리 |
 | r5/r6i (메모리) | 대용량 메모리 최적 | 불필요 — Redis/Kafka가 경량 단일 Pod |
 
-- **t3.medium (4GB) 불가**: Allocatable ~ 3Gi → BE 2개 + Redis + Kafka + Prometheus 시 즉시 OOM
-- **t3.large (8GB) 적정**: Allocatable ~ 7Gi → 상시 ~ 4.2Gi + 확장분 ~ 1.75Gi 수용
-- **t3.xlarge (16GB) 과잉**: 노드당 10Gi 이상 유휴, 월 비용 2배 ($75→$150/대)
+- <strong>t3.medium (4GB) 불가</strong>: Allocatable ~ 3Gi → BE 2개 + Redis + Kafka + Prometheus 시 즉시 OOM
+- <strong>t3.large (8GB) 적정</strong>: Allocatable ~ 7Gi → 상시 ~ 4.2Gi + 확장분 ~ 1.75Gi 수용
+- <strong>t3.xlarge (16GB) 과잉</strong>: 노드당 10Gi 이상 유휴, 월 비용 2배 ($75→$150/대)
 
-**월 비용 요약**
+<strong>월 비용 요약</strong>
 
 | 항목 | 스펙 | 수량 | 월 비용 |
 |:-----|:-----|:-----|:-------|
 | Control Plane | t3.medium | 1대 | ~ $38 |
 | Worker Node | t3.large | 2대 | ~ $150 |
 | EBS (OS + PV) | gp3 ~ 150GB | — | ~ $15 |
-| **합계** | | | ** ~ $203 (약 27만원)** |
+| <strong>합계</strong> | | | <strong> ~ $203 (약 27만원)</strong> |
 
 ### 5.4 애플리케이션 스케일링 전략
 
@@ -377,7 +379,7 @@ AI는 RunPod 원격 호출 구조라 Pod를 늘려도 처리 속도가 선형으
 
 #### Label / Selector 설계
 
-> **일관된 Label 체계가 없으면 NetworkPolicy가 의도하지 않은 Pod를 허용·차단하는 사고가 발생합니다.**
+> <strong>일관된 Label 체계가 없으면 NetworkPolicy가 의도하지 않은 Pod를 허용·차단하는 사고가 발생합니다.</strong>
 
 | Label Key | 값 예시 | 용도 |
 |:----------|:-------|:-----|
@@ -387,7 +389,7 @@ AI는 RunPod 원격 호출 구조라 Pod를 늘려도 처리 속도가 선형으
 
 #### Pod AntiAffinity
 
-> **BE Pod를 노드에 분산 배치해, 노드 1대 장애 시에도 채팅 서비스가 유지되도록 합니다.**
+> <strong>BE Pod를 노드에 분산 배치해, 노드 1대 장애 시에도 채팅 서비스가 유지되도록 합니다.</strong>
 
 `preferredDuringSchedulingIgnoredDuringExecution` (Soft) + `topologyKey: kubernetes.io/hostname`으로 설정합니다.
 
@@ -395,7 +397,7 @@ Hard(`required`) 방식은 Worker 2대에서 replicas 3 이상 시 Pending이 �
 
 | 대상 | AntiAffinity | 근거 |
 |:-----|:------------|:-----|
-| **BE** | Soft (weight: 100), hostname | replicas 2 ~ 5. 노드 장애 시 채팅 연결 전체 유실 방지 |
+| <strong>BE</strong> | Soft (weight: 100), hostname | replicas 2 ~ 5. 노드 장애 시 채팅 연결 전체 유실 방지 |
 | AI | 미적용 | 상시 1 Pod. Kafka 비동기라 동일 노드 배치도 무방 |
 | Redis / Kafka | 미적용 | 1 Pod 고정. 분산 대상 없음 |
 
@@ -413,18 +415,18 @@ Worker 2 ~ 3대 단일 풀 구조에서 Taint를 적용하면 특정 노드에 P
 
 ### 6.1 CNI 선정: Calico
 
-> **K8s 기본 "모두 허용" 상태에서 Pod 간 통신을 제한하려면 NetworkPolicy 지원이 필수입니다.**
+> <strong>K8s 기본 "모두 허용" 상태에서 Pod 간 통신을 제한하려면 NetworkPolicy 지원이 필수입니다.</strong>
 
 | CNI | NetworkPolicy | 운영 복잡도 | 판단 |
 |:----|:-------------|:-----------|:-----|
 | Flannel | 미지원 | 낮음 | 탈락 — 보안 격리 불가 |
-| **Calico** | **L3/L4 지원** | **중간** | **선정** |
+| <strong>Calico</strong> | <strong>L3/L4 지원</strong> | <strong>중간</strong> | <strong>선정</strong> |
 | Cilium | L3/L4/L7 (eBPF) | 높음 | 커널 5.10+ 요구, eBPF 디버깅 복잡 → 첫 도입 시점에 과중 |
 | Weave Net | L3/L4 지원 | 중간 | Calico 대비 레퍼런스 적음 |
 
 CNI가 NetworkPolicy를 지원하지 않으면 AI Pod가 침해됐을 때 Redis·RDS까지 접근 경로가 열립니다. Calico로 BE는 Redis·Kafka·RDS만, AI는 Kafka만 허용하도록 선언적으로 제한합니다.
 
-**NetworkPolicy 예시 (BE Pod 아웃바운드):**
+<strong>NetworkPolicy 예시 (BE Pod 아웃바운드):</strong>
 
 ```yaml
 apiVersion: networking.k8s.io/v1
@@ -473,22 +475,22 @@ spec:
 
 ### 7.1 Ingress Controller 선정
 
-> **ingress-nginx + AWS ALB NodePort 연동. TLS는 ALB + ACM에서 종료, 클러스터 내부는 HTTP 통신.**
+> <strong>ingress-nginx + AWS ALB NodePort 연동. TLS는 ALB + ACM에서 종료, 클러스터 내부는 HTTP 통신.</strong>
 
 | Controller | WebSocket 지원 | 환경 의존성 | 판단 |
 |:-----------|:-------------|:-----------|:-----|
-| **ingress-nginx** | `proxy-read-timeout` 등 세밀한 타임아웃 제어 | 환경 무관 (kubeadm, EKS 모두 동작) | 선정 |
+| <strong>ingress-nginx</strong> | `proxy-read-timeout` 등 세밀한 타임아웃 제어 | 환경 무관 (kubeadm, EKS 모두 동작) | 선정 |
 | AWS ALB Ingress | WebSocket 지원하나 ALB idle_timeout에 종속 | AWS 전용. kubeadm에서 IAM·VPC 태깅 추가 필요 | kubeadm 환경 부적합 |
 | Traefik | WebSocket 지원 | 환경 무관 | ingress-nginx 대비 이점 없음 |
 | Kong | WebSocket + API Gateway | 환경 무관 | API Gateway 기능이 불필요 |
 
 선정 근거:
 
-- **WebSocket 타임아웃 직접 제어**: `proxy-read-timeout` 어노테이션으로 Ingress 리소스 단위 제어 가능. ALB 설정 종속 없음
-- **kubeadm 완전 호환**: Helm 단일 설치로 즉시 동작
-- **K8s 공식 프로젝트**: 레퍼런스·트러블슈팅 문서 최다
+- <strong>WebSocket 타임아웃 직접 제어</strong>: `proxy-read-timeout` 어노테이션으로 Ingress 리소스 단위 제어 가능. ALB 설정 종속 없음
+- <strong>kubeadm 완전 호환</strong>: Helm 단일 설치로 즉시 동작
+- <strong>K8s 공식 프로젝트</strong>: 레퍼런스·트러블슈팅 문서 최다
 
-**2026년 3월 EOL 이슈:** 새 K8s 버전에 대한 릴리즈·버그픽스가 중단됩니다. 현재 K8s 버전 범위 내에서는 안정 운영 가능하며, 버전 업그레이드 시점에 공식 후계자인 NGINX Gateway Fabric으로 마이그레이션합니다.
+<strong>2026년 3월 EOL 이슈:</strong> 새 K8s 버전에 대한 릴리즈·버그픽스가 중단됩니다. 현재 K8s 버전 범위 내에서는 안정 운영 가능하며, 버전 업그레이드 시점에 공식 후계자인 NGINX Gateway Fabric으로 마이그레이션합니다.
 
 ### 7.2 트래픽 흐름
 
@@ -507,7 +509,7 @@ flowchart LR
 
 ### 7.3 WebSocket 처리 설정
 
-> **기본 타임아웃 60초 그대로 두면 유휴 채팅 연결이 끊깁니다.**
+> <strong>기본 타임아웃 60초 그대로 두면 유휴 채팅 연결이 끊깁니다.</strong>
 
 - `proxy-read-timeout: 3600` — 유휴 WebSocket 연결 유지 (1시간)
 - ALB `idle_timeout`도 3,600초 이상 필수 — ALB가 먼저 끊으면 ingress 설정과 무관하게 종료
@@ -519,7 +521,7 @@ flowchart LR
 
 ### 8.1 OTel + PLG 스택 선택
 
-> **"서버가 살아있는가"를 넘어, 어느 Pod에서 채팅 오류가 발생했는지, Kafka lag가 왜 급증했는지를 추적해야 합니다.**
+> <strong>"서버가 살아있는가"를 넘어, 어느 Pod에서 채팅 오류가 발생했는지, Kafka lag가 왜 급증했는지를 추적해야 합니다.</strong>
 
 kubeadm은 모니터링 에이전트를 자동 주입하지 않으므로 수집 파이프라인을 직접 구성합니다.
 
@@ -569,15 +571,15 @@ flowchart LR
 
 ### 9.1 Probe 역할 분리 원칙
 
-> **liveness와 readiness를 반드시 분리해야 합니다. 하나로 합치면 DB 일시 장애가 Pod 재시작 폭풍으로 이어집니다.**
+> <strong>liveness와 readiness를 반드시 분리해야 합니다. 하나로 합치면 DB 일시 장애가 Pod 재시작 폭풍으로 이어집니다.</strong>
 
 DB가 일시적으로 느려지는 상황을 예로 들면, liveness에 DB 체크가 포함된 경우 Pod가 재시작됩니다. 재시작된 Pod가 다시 DB에 접속하면 또 느리고, 또 재시작됩니다. 결국 CrashLoopBackOff → 채팅 연결 반복 끊김으로 이어집니다. DB 장애는 Pod 재시작으로 해결되지 않습니다.
 
 | Probe | 역할 | 실패 시 동작 |
 |:------|:-----|:-----------|
-| **startupProbe** | 앱 초기 기동 완료 확인 (JVM 워밍업, DB 커넥션 풀 초기화) | 재시작. 통과 전까지 liveness 미동작 |
-| **readinessProbe** | 트래픽 수신 가능 여부 (DB, Kafka 의존성 포함) | Service Endpoints 제외 → 트래픽 차단. **재시작 없음** |
-| **livenessProbe** | 데드락, 무한루프 등 복구 불가 상태 (DB 미포함) | 컨테이너 재시작 |
+| <strong>startupProbe</strong> | 앱 초기 기동 완료 확인 (JVM 워밍업, DB 커넥션 풀 초기화) | 재시작. 통과 전까지 liveness 미동작 |
+| <strong>readinessProbe</strong> | 트래픽 수신 가능 여부 (DB, Kafka 의존성 포함) | Service Endpoints 제외 → 트래픽 차단. <strong>재시작 없음</strong> |
+| <strong>livenessProbe</strong> | 데드락, 무한루프 등 복구 불가 상태 (DB 미포함) | 컨테이너 재시작 |
 
 livenessProbe의 failureThreshold는 보수적으로 설정합니다. GC Pause 상황에서 불필요한 재시작이 일어나면 WebSocket 연결 유실이 발생합니다.
 
@@ -628,7 +630,7 @@ AI (FastAPI)도 동일 구조를 적용하되, `initialDelaySeconds: 15`로 조�
 
 ### 10.1 Rolling Update + Graceful Shutdown
 
-> **배포 중 WebSocket 연결 유실을 방지하기 위해 Pod 종료 순서를 명확히 제어합니다.**
+> <strong>배포 중 WebSocket 연결 유실을 방지하기 위해 Pod 종료 순서를 명확히 제어합니다.</strong>
 
 - `maxUnavailable: 0` — 배포 중 전체 처리 용량 유지
 - `maxSurge: 1` — 새 Pod 헬스체크 통과 후 구 Pod 교체
@@ -639,20 +641,20 @@ AI (FastAPI)도 동일 구조를 적용하되, `initialDelaySeconds: 15`로 조�
 
 ### 10.2 HPA 구성 및 임계치 근거
 
-> **BE는 CPU + WebSocket 연결 수, AI는 CPU 기준으로 독립 스케일링합니다.**
+> <strong>BE는 CPU + WebSocket 연결 수, AI는 CPU 기준으로 독립 스케일링합니다.</strong>
 
 | 서비스 | 메트릭 | 임계치 | 근거 | min | max |
 |:-------|:-------|:------|:-----|:----|:----|
-| **BE** | CPU | 70% | Tomcat 스레드풀 기준, 초과 시 p95 latency 급등 | 2 | 5 |
-| **BE** | WebSocket 연결 수 | Pod당 300개 | CCU 800 ÷ 2 Pod = 400 → 여유 30% 확보 | — | — |
-| **AI** | CPU | 70% | LLM 호출 시 CPU 급등 | 1 | 2 |
+| <strong>BE</strong> | CPU | 70% | Tomcat 스레드풀 기준, 초과 시 p95 latency 급등 | 2 | 5 |
+| <strong>BE</strong> | WebSocket 연결 수 | Pod당 300개 | CCU 800 ÷ 2 Pod = 400 → 여유 30% 확보 | — | — |
+| <strong>AI</strong> | CPU | 70% | LLM 호출 시 CPU 급등 | 1 | 2 |
 
-- **scaleUp stabilizationWindowSeconds: 60** — 순간 스파이크 과반응 방지. 실제 지속 부하인지 1분 확인
-- **scaleDown stabilizationWindowSeconds: 300** — WebSocket 연결 유지 중인 Pod의 성급한 종료 방지
+- <strong>scaleUp stabilizationWindowSeconds: 60</strong> — 순간 스파이크 과반응 방지. 실제 지속 부하인지 1분 확인
+- <strong>scaleDown stabilizationWindowSeconds: 300</strong> — WebSocket 연결 유지 중인 Pod의 성급한 종료 방지
 
 ### 10.3 채용 시즌 사전 스케일링
 
-> **HPA는 반응형이므로, 패턴이 예측 가능한 채용 시즌은 minReplicas를 사전에 올립니다.**
+> <strong>HPA는 반응형이므로, 패턴이 예측 가능한 채용 시즌은 minReplicas를 사전에 올립니다.</strong>
 
 HPA는 임계치 초과 후 확장 완료까지 수 분이 소요됩니다. ArgoCD `values.yaml`에서 minReplicas를 미리 올려 확장 지연 없이 피크를 흡수합니다.
 
@@ -679,7 +681,7 @@ HPA는 임계치 초과 후 확장 완료까지 수 분이 소요됩니다. Argo
 
 ### 11.2 Control Plane 복구 절차
 
-> **CP 다운 시 기존 Pod는 동작 유지. 신규 스케줄링·HPA·업데이트만 불가합니다.**
+> <strong>CP 다운 시 기존 Pod는 동작 유지. 신규 스케줄링·HPA·업데이트만 불가합니다.</strong>
 
 1. CloudWatch 알람 수신 (API Server 응답 없음)
 2. 사전 준비 EC2 AMI로 인스턴스 교체 (5분)
@@ -697,7 +699,7 @@ etcd는 CronJob으로 6시간마다 `etcdctl snapshot save` → S3(`refit-k8s-ba
 
 ### 12.1 GitOps 전략
 
-> **GitHub Actions는 CI만, ArgoCD는 CD만 담당합니다. Git이 Single Source of Truth입니다.**
+> <strong>GitHub Actions는 CI만, ArgoCD는 CD만 담당합니다. Git이 Single Source of Truth입니다.</strong>
 
 기존 Docker/ASG 배포는 Actions 하나가 빌드 ~ 서버 배포까지 처리했습니다. 클러스터 실제 상태와 코드 저장소의 일치를 보장할 수 없었습니다.
 
@@ -705,15 +707,15 @@ K8s 전환 후 Actions는 이미지 빌드 → ECR 푸시 → 매니페스트 �
 
 ### 12.2 GitHub Actions (CI) 단계
 
-1. **단위 테스트** — 실패 시 이후 단계 중단
-2. **Docker 멀티스테이지 빌드** — `GITHUB_SHA`를 태그로 버전 추적
-3. **Trivy 보안 스캔** — CRITICAL/HIGH 취약점 발견 시 빌드 강제 실패 (레지스트리 오염 방지)
-4. **ECR 푸시**
-5. **매니페스트 저장소 이미지 태그 업데이트** 후 자동 커밋
+1. <strong>단위 테스트</strong> — 실패 시 이후 단계 중단
+2. <strong>Docker 멀티스테이지 빌드</strong> — `GITHUB_SHA`를 태그로 버전 추적
+3. <strong>Trivy 보안 스캔</strong> — CRITICAL/HIGH 취약점 발견 시 빌드 강제 실패 (레지스트리 오염 방지)
+4. <strong>ECR 푸시</strong>
+5. <strong>매니페스트 저장소 이미지 태그 업데이트</strong> 후 자동 커밋
 
 ### 12.3 ArgoCD (CD) 동작 방식
 
-> **ArgoCD는 Git 상태와 클러스터 상태의 드리프트를 감지하고 자동으로 수렴시킵니다.**
+> <strong>ArgoCD는 Git 상태와 클러스터 상태의 드리프트를 감지하고 자동으로 수렴시킵니다.</strong>
 
 - `automated.prune: true` — Git에서 삭제된 리소스는 클러스터에서도 제거
 - `selfHeal: true` — kubectl로 직접 변경한 클러스터 상태도 Git 기준으로 복원
@@ -725,7 +727,7 @@ K8s 전환 후 Actions는 이미지 빌드 → ECR 푸시 → 매니페스트 �
 
 ### 13.1 네임스페이스 격리
 
-> **Prometheus 수집 폭주나 AI LLM 호출 CPU 급등이 BE Pod를 OOMKilled시키는 연쇄 장애를 막기 위해 네임스페이스로 격리합니다.**
+> <strong>Prometheus 수집 폭주나 AI LLM 호출 CPU 급등이 BE Pod를 OOMKilled시키는 연쇄 장애를 막기 위해 네임스페이스로 격리합니다.</strong>
 
 | 네임스페이스 | 워크로드 | 격리 목적 |
 |:-----------|:---------|:---------|
@@ -735,7 +737,7 @@ K8s 전환 후 Actions는 이미지 빌드 → ECR 푸시 → 매니페스트 �
 
 ### 13.2 LimitRange 원칙
 
-> **limits는 requests의 2배 이내. Over-commit 시 메모리 압박 때 kubelet이 임의 Pod를 OOMKill합니다.**
+> <strong>limits는 requests의 2배 이내. Over-commit 시 메모리 압박 때 kubelet이 임의 Pod를 OOMKill합니다.</strong>
 
 - `refit-prod`: CPU max 1 core / Memory max 2Gi
 - `monitoring`: CPU max 1 core / Memory max 2Gi
