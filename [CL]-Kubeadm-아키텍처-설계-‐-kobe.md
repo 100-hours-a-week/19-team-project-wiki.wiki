@@ -44,7 +44,7 @@
 
 - **운영 자동화**: 헬스체크 → 배포 → 스케일링까지 제어 루프 기반 자동 관리, 수동 운영 오버헤드 급감
 - **서비스 연속성 향상**: Self-Healing + 롤링 업데이트로 무중단 상태 보장
-- **비용 최적화**: 중소형 인스턴스(t3 시리즈) 단일 풀 통합 운영, 월 ~ 10만원 내외로 억제
+- **비용 효율적 가용성 확보**: 중소형 인스턴스(t3 시리즈) 통합 운영 + HA Control Plane으로 컨트롤 플레인 무중단 보장
 
 ---
 
@@ -73,9 +73,13 @@ graph TD
         %% K8s 클러스터
         subgraph K8s_Cluster [Kubernetes Cluster kubeadm]
 
-            %% 컨트롤 플레인
-            subgraph CP_Node [Control Plane: t3.medium x 1]
-                K8s_API[API Server / etcd / Controller]
+            %% 컨트롤 플레인 (HA 구성)
+            subgraph CP_Node [Control Plane HA: t3.medium x 3]
+                NLB_CP[Internal NLB :6443]
+                CP1[CP-1 AZ-a: API Server / etcd]
+                CP2[CP-2 AZ-c: API Server / etcd]
+                CP3[CP-3 AZ-b: API Server / etcd]
+                NLB_CP --> CP1 & CP2 & CP3
             end
 
             %% 인그레스 컨트롤러
@@ -272,7 +276,7 @@ graph TD
 
 ### 선정 결과
 
-- **Control Plane**: t3.medium (2 vCPU / 4Gi) × 1대
+- **Control Plane**: t3.medium (2 vCPU / 4Gi) × 3대 (HA 구성, 3개 AZ 분산)
 - **Worker Node**: t3.large (2 vCPU / 8Gi) × 2 ~ 3대 (단일 풀, 통합 배치)
 
 ---
@@ -305,16 +309,85 @@ Control Plane 스펙 결정 시 고려할 네 가지 요소:
 - **적정선 (t3.medium, 4GB)**: 시스템 컴포넌트 ~1.6GB + etcd 스냅샷/운영 여유 ~1GB + OS 파일 캐시 ~1.4GB → kubeadm 공식 최소 사양(2 vCPU, 2GB)의 2배 여유 확보
 - **상한선 (t3.large, 8GB)**: Worker 3대 / Pod 20개 미만 소규모 클러스터에서 8GB 과잉 → 추가 비용(월 ~$37)을 Worker에 할당하는 것이 전체 안정성에 더 효율적
 
-#### Control Plane 단일 구성을 선택한 이유
+#### Control Plane HA(3대) 구성을 선택한 이유
+
+**HA(High Availability)란?** 시스템의 핵심 컴포넌트를 다중화하여, 일부가 장애를 일으켜도 전체 시스템이 중단 없이 계속 동작하도록 보장하는 구성입니다. K8s에서 HA CP란 **Control Plane 노드를 3대로 구성**하여, 1대가 장애를 일으켜도 나머지 2대가 클러스터 관리를 이어받는 것을 의미합니다.
+
+##### 단일 CP의 위험: "CP 장애 + α" 시나리오
+
+단일 CP 장애 시 기존 Pod는 정상 동작을 유지하지만, **동시에 다른 장애가 발생하면 복구 능력이 완전히 마비**됩니다:
+
+| 시나리오 | 단일 CP에서의 결과 |
+|:---------|:------------------|
+| CP 장애 + BE Pod OOMKilled | Pod 재생성 불가 → **채팅 서비스 부분 장애** |
+| CP 장애 + 채용 시즌 트래픽 급증 | HPA 확장 불가 → **기존 Pod만으로 버텨야 함** |
+| CP 장애 + Worker 1대 NotReady | 해당 노드의 Pod 재스케줄링 불가 → **서비스 반쪽 장애** |
+| CP 장애 + 긴급 롤백 필요 | `kubectl rollout undo` 불가 → **장애 버전이 계속 서빙** |
+
+→ WebSocket 기반 채팅이 핵심인 Re-Fit에서, CP 부재 중 Pod 재생성·HPA 확장이 불가능한 것은 **채팅 중인 사용자 연결 유실로 직결**
+
+##### HA CP 구성 시 필요한 세 가지 요소
+
+**① etcd 쿼럼 (Quorum)**
+
+etcd는 K8s 클러스터의 **모든 상태(Pod, Service, Deployment 등)를 저장하는 분산 데이터베이스**입니다. 3대의 etcd가 Raft 합의 알고리즘으로 데이터를 동기화하며, 데이터 일관성을 위해 **과반수(3대 중 2대 이상)가 정상이어야** 읽기/쓰기가 가능합니다. 이 과반수 조건을 "쿼럼(Quorum)"이라고 합니다.
+
+- 3대 구성: 1대 장애까지 허용 (2대 생존 = 과반수 유지 ✅)
+- 2대 장애 시: 과반수 미달 → etcd 읽기 전용 또는 중단 ❌
+
+kubeadm의 **Stacked etcd** 방식을 사용합니다. 각 CP 노드에 API Server와 etcd가 함께 실행되므로 별도의 etcd 전용 노드가 불필요합니다.
+
+**② NLB (Network Load Balancer) — API Server 앞단 로드밸런서**
+
+단일 CP에서는 Worker 노드의 kubelet이 CP의 IP로 직접 통신합니다. CP가 3대가 되면, kubelet이 **어떤 CP에 접속해야 하는지** 결정할 단일 진입점이 필요합니다. 이 역할을 하는 것이 NLB입니다.
+
+```mermaid
+flowchart LR
+    subgraph Clients ["API Server 접속 주체"]
+        kubelet["Worker kubelet"]
+        argocd["ArgoCD"]
+        kubectl["kubectl (운영자)"]
+    end
+
+    NLB["🔀 Internal NLB\nTCP :6443"]
+
+    subgraph HA_CP ["Control Plane HA (3대)"]
+        CP1["CP-1\nAZ-a\nAPI Server + etcd"]
+        CP2["CP-2\nAZ-c\nAPI Server + etcd"]
+        CP3["CP-3\nAZ-b\nAPI Server + etcd"]
+    end
+
+    kubelet --> NLB
+    argocd --> NLB
+    kubectl --> NLB
+    NLB --> CP1
+    NLB --> CP2
+    NLB --> CP3
+
+    CP1 <-.->|"Raft 합의\n(etcd 동기화)"| CP2
+    CP2 <-.->|"Raft 합의"| CP3
+    CP3 <-.->|"Raft 합의"| CP1
+```
+
+- AWS Internal NLB(TCP 모드)로 API Server 6443 포트를 로드밸런싱
+- `kubeadm init` 시 `--control-plane-endpoint=<NLB DNS>:6443`으로 지정
+- CP 1대가 죽으면 NLB Health Check가 감지하여 나머지 2대로만 트래픽 분산
+
+**③ 인증서 공유**
+
+kubeadm HA 구성 시, 최초 CP에서 생성된 CA(인증 기관) 인증서를 나머지 CP에 복제해야 합니다. `kubeadm init` 시 `--upload-certs` 옵션으로 인증서를 클러스터 Secret에 업로드하고, 추가 CP는 `kubeadm join --control-plane --certificate-key <key>`로 자동 수신합니다.
+
+##### 비교 종합
 
 | 비교 항목 | 단일 CP (1대) | HA CP (3대) |
 |:---------|:-------------|:-----------|
-| **CP 장애 시 영향** | 기존 Pod는 정상 동작 유지. "서비스 중단"이 아닌 "신규 스케줄링 불가" 상태 | 무중단 |
-| **운영 복잡도** | 낮음 | NLB 구성, etcd 클러스터 쿼럼 유지, 인증서 공유 등 운영 부담 과중 |
-| **추가 비용** | 없음 | 인스턴스 2대 추가 (월 +~$76) |
-| **복구 전략** | etcd S3 백업(6시간 주기) + AMI 기반 재구축 → **30분 이내 복구 목표** | 자동 페일오버 |
+| **CP 장애 시 영향** | "신규 스케줄링 불가" + 연쇄 장애 복구 마비 | **1대 장애 시 무중단**, 자동 페일오버 |
+| **AZ 장애 시 영향** | CP가 해당 AZ에 있으면 CP도 함께 유실 | **3개 AZ에 분산 → 어느 AZ가 죽어도 2대 생존(쿼럼 유지)** |
+| **추가 비용** | 없음 | 인스턴스 2대 + NLB (월 +~$99, 약 +13만원) |
+| **운영 복잡도** | 낮음 | 중간 (NLB + 인증서 관리 + etcd 모니터링) |
+| **복구 전략** | etcd S3 백업 + 수동 재구축 (30분) | 자동 페일오버. etcd 백업은 **전체 클러스터 재구축 시 2차 방어선**으로 유지 |
 
-→ Re-Fit 규모(Worker 2~3대, Pod ~20개)에서 HA CP의 운영 부담·추가 비용 > 자동 페일오버의 이득
+→ WebSocket 기반 실시간 채팅 서비스에서 CP 부재 시 HPA·Self-Healing·롤백이 동시에 불가능해지는 리스크가 크므로, **비용 +월 13만원 대비 컨트롤 플레인 무중단의 이득이 더 큼**
 
 ---
 
@@ -400,10 +473,11 @@ Worker Node 스펙 결정 시 고려할 다섯 가지 요소:
 
 | 항목 | 스펙 | 수량 | 월 비용 (서울 리전, On-Demand) |
 |:-----|:-----|:-----|:---------------------------|
-| Control Plane | t3.medium | 1대 | ~$38 |
+| Control Plane (HA) | t3.medium | 3대 | ~$38 × 3 = ~$114 |
+| Internal NLB | TCP 6443 | 1개 | ~$18 |
 | Worker Node | t3.large | 2대 | ~$75 × 2 = ~$150 |
-| EBS (OS + PV) | gp3 | ~150GB | ~$15 |
-| **합계** | | | **~$203 (약 27만원)** |
+| EBS (OS + PV) | gp3 | ~210GB | ~$20 |
+| **합계** | | | **~$302 (약 40만원)** |
 
 ---
 
@@ -454,32 +528,67 @@ Worker Node 스펙 결정 시 고려할 다섯 가지 요소:
 
 #### AZ 분산 배치
 
+**Worker 노드:**
 - Worker 2대 이상을 **2개 AZ** (ap-northeast-2a, ap-northeast-2c)에 분산 배치
 - Node Label로 AZ 정보 명시: `topology.kubernetes.io/zone=ap-northeast-2a`
 - Pod AntiAffinity의 `topologyKey: kubernetes.io/hostname`과 결합하여, BE Pod가 서로 다른 AZ의 노드에 배치되도록 유도
 - **효과**: 단일 AZ 장애 시에도 다른 AZ의 BE Pod가 트래픽 처리 → 서비스 무중단 유지
 
+**Control Plane 노드 (HA):**
+- CP 3대를 **3개 AZ** (ap-northeast-2a, ap-northeast-2c, ap-northeast-2b)에 **1:1:1로 분산** 배치
+- etcd 쿼럼(과반수) 조건 상, 2개 AZ에 2:1로 배치하면 2대가 있는 AZ 장애 시 쿼럼 붕괴(3대 중 1대만 생존 → 과반수 미달) → **반드시 3개 AZ 분산 필수**
+- **효과**: 어떤 AZ가 장애를 일으켜도 CP 2대 생존 → etcd 쿼럼 유지 → 스케줄링·HPA·롤백 모두 정상 동작
+
 ---
 
-## 6. CNI 선정: Calico
+## 6. CNI 선정: Calico (VXLAN 모드)
 
-### 선정 이유
+### 6.1 선정 기준: Re-Fit이 CNI에 요구하는 세 가지
 
-- 클러스터 내부에 이력서, 피드백 등 민감 유저 데이터를 다루는 Redis/Kafka 포함 → **보안 격리 필수**
-- K8s 기본 상태: 모든 Pod가 서로 통신 가능(모두 허용) → CNI NetworkPolicy 미지원 시 접근 제어 불가
-- **Calico**: L3/L4 NetworkPolicy 지원 + iptables 기반 검증된 안정성 + 운영 복잡도 중간
-- Cilium(L7, eBPF): 성능 최고이나 커널 5.10+ 필요, eBPF 디버깅 역량 요구 → 초기 도입 시점에 과중
-- Flannel: NetworkPolicy 미지원 → 보안 격리 불가로 탈락
+| # | 요구사항 | Re-Fit에서 필요한 이유 |
+|:--|:---------|:---------------------|
+| ① | **NetworkPolicy 지원** | 클러스터 내부에 이력서·피드백 등 민감 유저 데이터를 다루는 Redis/Kafka가 존재. K8s 기본 상태에서는 모든 Pod가 서로 통신 가능(모두 허용)이므로, CNI 레벨에서 Pod 간 접근을 제어하는 NetworkPolicy 지원이 필수 |
+| ② | **kubeadm + AWS VPC 환경 호환** | EKS가 아닌 kubeadm 자체 구축 환경. AWS VPC 라우팅 테이블 조작이나 클라우드 전용 CNI 없이도 즉시 동작해야 함 |
+| ③ | **운영·디버깅 용이성** | 표준 Linux 네트워크 도구(`iptables -L`, `tcpdump`, `conntrack -L`)로 트러블슈팅 가능해야 함. 전용 디버깅 도구 학습 비용이 낮아야 함 |
 
-### NetworkPolicy 적용
+### 6.2 후보 비교
 
-- BE Pod → Redis(6379), Kafka(9092), RDS(5432)만 아웃바운드 허용
-- 인가되지 않은 Pod의 Redis/Kafka 직접 접근 차단
+| CNI | ① NetworkPolicy | ② kubeadm + AWS 호환 | ③ 운영·디버깅 용이성 | 판정 |
+|:----|:----------------|:-------------------|:-------------------|:-----|
+| **Calico** | ✅ L3/L4 NetworkPolicy 완전 지원 | ⭐ VXLAN 모드: AWS VPC 설정 변경 없이 즉시 동작 | ⭐ iptables 기반 → `iptables -L`, `conntrack -L` 등 표준 도구로 디버깅 가능. CNCF 생태계에서 가장 높은 CNI 채택률 | ⭐ **선정** |
+| **Cilium** | ⭐ L3/L4/L7 NetworkPolicy + DNS 기반 정책 | ✅ 호환 (Amazon Linux 2 커널 5.10+ 충족) | ❌ eBPF 기반이라 **iptables 없이 동작** → 기존 `iptables -L`, `conntrack -L` 무용지물. `cilium monitor`, `hubble` 등 전용 도구 학습 필요. kubeadm 첫 도입 시점에서 네트워크 디버깅 도구까지 새로 학습하는 것은 운영 리스크 | ⚠️ 탈락 — 디버깅 학습 비용 |
+| **Flannel** | ❌ NetworkPolicy **미지원** | ⭐ VXLAN 모드로 즉시 동작 | ⭐ 가장 단순 | ❌ 탈락 — 보안 격리 불가 |
+| **AWS VPC CNI** | ✅ NetworkPolicy 지원 (Calico 병행 시) | ❌ EKS 전제 설계. kubeadm에서는 별도 설치·VPC ENI 관리 필요 | ✅ | ❌ 탈락 — 환경 부적합 |
 
-### 네트워크 CIDR
+### 6.3 Calico 네트워킹 모드: VXLAN 선택
 
-- Pod CIDR: `10.244.0.0/16`
-- Service CIDR: `10.96.0.0/12`
+Calico는 두 가지 네트워킹 모드를 제공합니다:
+
+| 모드 | 동작 방식 | 장점 | 단점 |
+|:-----|:---------|:-----|:-----|
+| **VXLAN (오버레이)** | Pod 패킷을 VXLAN 헤더로 캡슐화하여 노드 간 전송 | ⭐ **AWS VPC 라우팅 테이블 수정 불필요**. 어떤 환경에서든 즉시 동작 | 캡슐화 오버헤드 ~5~10% 레이턴시 추가 |
+| **BGP (라우팅)** | Pod IP를 BGP 프로토콜로 직접 라우팅 | 캡슐화 없어 네이티브 성능 | AWS VPC에서 각 노드의 Pod CIDR을 라우팅 테이블에 등록 필요. 노드 추가/삭제 시 라우팅 테이블 동기화 필요 |
+
+→ kubeadm 환경에서 AWS VPC 라우팅 테이블을 수동 관리하는 부담을 피하기 위해 **VXLAN 모드**를 선택. Re-Fit의 내부 트래픽(BE↔Redis, BE↔Kafka)은 동일 노드 또는 인접 노드 간 통신이므로, VXLAN 오버헤드의 실질적 영향은 미미합니다 (노드 간 RTT ~0.5ms 추가 수준).
+
+### 6.4 NetworkPolicy 적용
+
+| 정책 | 방향 | 허용 대상 | 차단 대상 |
+|:-----|:-----|:---------|:---------|
+| BE Pod Egress | 아웃바운드 | Redis(6379), Kafka(9092), RDS(5432), AI Service(8000) | 그 외 모든 내부 목적지 |
+| Redis/Kafka Ingress | 인바운드 | `app: refit-be` 라벨을 가진 Pod만 | PLG, ArgoCD 등 인가되지 않은 Pod의 직접 접근 차단 |
+| AI Pod Egress | 아웃바운드 | Kafka(9092), RunPod API(외부) | Redis 직접 접근 불필요 → 차단 |
+
+→ 이력서·피드백 등 민감 데이터가 저장된 Redis/Kafka에 **BE Pod만 접근 가능**하도록 격리
+
+### 6.5 네트워크 CIDR
+
+| CIDR | 대역 | 선택 이유 |
+|:-----|:-----|:---------|
+| Pod CIDR | `10.244.0.0/16` | kubeadm 기본값. 최대 65,536개 Pod IP 확보. Re-Fit 규모(Pod ~20개)에서 충분하며, Calico VXLAN과의 호환성이 검증된 기본 대역 |
+| Service CIDR | `10.96.0.0/12` | kubeadm 기본값. 최대 1,048,576개 Service IP 확보. VPC CIDR(10.0.0.0/16)과 겹치지 않도록 대역 분리 |
+
+→ 두 CIDR 모두 kubeadm 기본값을 그대로 사용. 기본값을 변경할 기술적 이유가 없으며, 커뮤니티 레퍼런스·트러블슈팅 문서가 기본 CIDR 기준으로 작성되어 있어 디버깅 시 참고 자료 활용이 용이
 
 ---
 
@@ -489,20 +598,117 @@ Worker Node 스펙 결정 시 고려할 다섯 가지 요소:
 
 > **ingress-nginx를 선정**
 
-- 핵심 요구사항: **WebSocket 장기 연결 제어** + **kubeadm 환경 호환성**
+#### 선정 기준: Re-Fit이 Ingress Controller에 요구하는 네 가지
 
-| Ingress Controller | WebSocket 지원 | 환경 의존성 | 리소스 사용량 | 커뮤니티/문서 | Re-Fit 적합도 |
-|:-------------------|:-------------|:-----------|:-----------|:-----------|:------------|
-| **ingress-nginx** | ⭐ 네이티브 지원. `proxy-read-timeout` 등 세밀한 타임아웃 제어 | 환경 무관 (kubeadm, EKS, GKE 모두 동작) | 경량 (~100m CPU / 128Mi) | K8s 공식 프로젝트, 문서 최다 | ⭐ **최적** |
-| AWS ALB Ingress Controller | WebSocket 지원하나, 타임아웃은 ALB 설정에 종속 | **AWS 전용** (EKS 최적화). kubeadm에서 IAM 연동 등 추가 설정 필요 | ALB 외부 처리로 Pod 부하 없음 | AWS 문서 위주 | ⚠️ kubeadm 환경 설정 복잡 |
-| Traefik | WebSocket 지원 | 환경 무관 | ingress-nginx 대비 ~20% 높음 | 활발하나 K8s 전용 아님 (Docker 범용) | 적합하나 이점 부족 |
-| Kong | WebSocket + API Gateway (Rate Limit, Auth) | 환경 무관 | 높음 (DB 필요 시 PostgreSQL 추가) | 엔터프라이즈 중심 | 과잉 — API Gateway 불필요 |
+Re-Fit 서비스와 현재 인프라 환경에서 Ingress Controller가 반드시 충족해야 할 요구사항을 네 가지로 정의하고, 이를 기준으로 후보를 평가했습니다.
 
-### 7.2 ingress-nginx 선정 근거
+| # | 요구사항 | Re-Fit에서 필요한 이유 |
+|:--|:---------|:---------------------|
+| ① | **WebSocket 타임아웃 경로별 세밀 제어** | 커피챗은 WebSocket 장기 연결(수십 분 ~ 수 시간) 기반. `/ws` 경로에는 `read-timeout: 3600s`를 적용하되, `/api` 경로는 기본 60초를 유지하여 일반 API의 느린 응답은 빠르게 감지해야 함. **경로별 차등 타임아웃 필수** |
+| ② | **kubeadm 환경 완전 호환** | EKS가 아닌 kubeadm 자체 구축 클러스터에서 운영. 클라우드 프로바이더 API(IAM, VPC 태깅 등)에 의존하는 컨트롤러는 추가 설정 부담이 과중 |
+| ③ | **경량 리소스 + 운영 단순성** | Worker 2~3대(t3.large)에 BE/AI/Redis/Kafka/PLG를 모두 수용해야 하는 제한된 자원 환경. Ingress Controller의 리소스 점유는 최소화되어야 하며, 추가 의존성(외부 DB, 전용 CRD 학습)이 적어야 함 |
+| ④ | **설정 변경 시 기존 WebSocket 연결 유지** | Ingress 설정(경로 추가, 타임아웃 변경 등) 적용 시 NGINX는 worker 프로세스 리로드가 발생하여 기존 WebSocket 연결이 끊어질 수 있음. 채팅 중인 사용자 연결 보호 측면에서 평가 필요 |
 
-- **WebSocket 타임아웃 직접 제어**: `proxy-read-timeout`, `proxy-send-timeout` 어노테이션으로 **Ingress 리소스 단위** 세밀 제어 가능 → AWS ALB Ingress Controller는 ALB `idle_timeout`에 종속되어 리소스별 차별화 불가
-- **kubeadm 환경 완전 호환**: AWS ALB Ingress Controller는 EKS 전제 설계 → kubeadm에서 IAM 역할 매핑, VPC 서브넷 태깅 등 필요. ingress-nginx는 `helm install` 한 줄로 어떤 K8s 환경에서든 즉시 동작
-- **검증된 안정성 + 경량**: K8s 공식 프로젝트. 100m CPU / 128Mi로 Worker 부담 최소. 커뮤니티 레퍼런스·트러블슈팅 문서 최다
+#### 후보별 상세 평가
+
+> 각 항목의 평가는 공식 문서·GitHub Issue·커뮤니티 벤치마크를 기반으로 작성했습니다.
+
+**① WebSocket 타임아웃 경로별 제어 비교**
+
+| Ingress Controller | 경로별 타임아웃 제어 | 제어 방식 | 공식 문서 근거 |
+|:-------------------|:-----------------|:---------|:------------|
+| **ingress-nginx** | ⭐ **가능** | Ingress 어노테이션(`nginx.ingress.kubernetes.io/proxy-read-timeout`)이 **Ingress 리소스 단위**로 적용. `/ws`용 Ingress와 `/api`용 Ingress를 분리하면 경로별 차등 타임아웃 즉시 구현 | [kubernetes.github.io/ingress-nginx/user-guide/nginx-configuration/annotations](https://kubernetes.github.io/ingress-nginx/user-guide/nginx-configuration/annotations/) |
+| **Traefik** | ❌ **불가** | `readTimeout`, `writeTimeout`, `idleTimeout`은 **EntryPoint(글로벌) 레벨**에서만 설정 가능. 경로별·서비스별 타임아웃 오버라이드는 2018년부터 커뮤니티에서 요청 중이나 **2025년 현재까지 미지원** (Traefik GitHub Issue #3237, #5765) | [doc.traefik.io/traefik/routing/entrypoints/#respondingtimeouts](https://doc.traefik.io/traefik/routing/entrypoints/) |
+| **Contour** | ✅ **가능** | HTTPProxy CRD의 `routes[].timeoutPolicy`로 **경로(route) 단위** `idle`, `response` 타임아웃 설정 가능. `enableWebsockets: true` 플래그와 결합하여 WebSocket 경로에만 장기 타임아웃 적용 | [projectcontour.io/docs/v1.29/config/api/#route](https://projectcontour.io/docs/v1.29/config/api/) |
+| **Kong** | ✅ **가능** | `KongIngress` CRD의 `proxy.read_timeout`, `proxy.write_timeout`으로 **서비스/라우트 단위** 타임아웃 설정. 기본값 60,000ms를 WebSocket 라우트에만 3,600,000ms로 오버라이드 가능 | [docs.konghq.com/kubernetes-ingress-controller/latest/references/custom-resources](https://docs.konghq.com/kubernetes-ingress-controller/) |
+| **AWS ALB Controller** | ❌ **불가** | 타임아웃은 ALB 리소스의 `idle_timeout.timeout_seconds`에 종속. ALB 단위(=전체 Ingress)로만 제어되어 **경로별 차등 타임아웃 불가** | [docs.aws.amazon.com/elasticloadbalancing/latest/application/application-load-balancers.html](https://docs.aws.amazon.com/elasticloadbalancing/) |
+
+→ WebSocket 타임아웃 경로별 제어가 가능한 후보: **ingress-nginx, Contour, Kong** (3개)
+→ 불가능한 후보: **Traefik**(글로벌 전용), **AWS ALB Controller**(ALB 단위 전용)
+
+**② kubeadm 호환성 비교**
+
+| Ingress Controller | kubeadm 호환성 | 설치 난이도 |
+|:-------------------|:-------------|:-----------|
+| **ingress-nginx** | ⭐ 환경 무관. `helm install` 한 줄로 즉시 동작 | 최저 |
+| **Traefik** | ⭐ 환경 무관. Helm/YAML 즉시 설치 | 최저 |
+| **Contour** | ✅ 환경 무관. Helm 설치 가능 | 낮음 |
+| **Kong** | ✅ 환경 무관 | 중간 (DB-less 모드 설정 필요) |
+| **AWS ALB Controller** | ❌ EKS 전제 설계. kubeadm에서 사용 시 `kubelet --cloud-provider=aws` 플래그, IAM OIDC 프로바이더 연동, VPC 서브넷 태깅, ServiceAccount → IAM 역할 매핑 등 부가 작업 필요 | 높음 |
+
+→ **AWS ALB Controller 탈락**: kubeadm 환경에서의 설정 복잡도가 과도
+
+**③ 리소스 사용량 + 운영 복잡도 비교**
+
+| Ingress Controller | 리소스 사용량 (idle 기준) | 추가 의존성 | K8s 표준 Ingress API 지원 |
+|:-------------------|:----------------------|:-----------|:----------------------|
+| **ingress-nginx** | ⭐ ~100m CPU / ~128Mi | 없음 | ✅ 표준 Ingress API 그대로 사용 |
+| **Traefik** | ~130m CPU / ~160Mi | 없음 (IngressRoute CRD 선택사항) | ✅ 표준 Ingress API 지원 + 자체 IngressRoute CRD 병행 |
+| **Contour** | ~150m CPU / ~200Mi (Contour + Envoy 합산) | Envoy 데이터 플레인 별도 Pod | ⚠️ 표준 Ingress API 지원하나, 고급 기능은 전용 HTTPProxy CRD 필요 |
+| **Kong** | ~300m CPU / ~512Mi (DB-less 모드) | DB 모드 시 PostgreSQL 별도 필요 | ⚠️ 표준 Ingress API 지원하나, 타임아웃 등 고급 기능은 KongIngress CRD 필요 |
+
+→ **Kong 탈락**: 리소스 소비량이 ingress-nginx의 3~4배. API Gateway 기능(인증, Rate Limit)은 Re-Fit에서 Spring Security + ALB WAF로 이미 처리 중으로 기능 중복. Worker 2~3대의 제한된 환경에서 Ingress Controller가 300m/512Mi를 점유하면 BE Pod 1개분의 확장 여유를 잃음
+
+**④ 설정 리로드 시 연결 유지 비교**
+
+| Ingress Controller | 리로드 방식 | 기존 WebSocket 연결 유지 |
+|:-------------------|:-----------|:---------------------|
+| **ingress-nginx** | Ingress 변경 시 NGINX worker 리로드 발생 | ⚠️ 리로드 시 기존 연결이 끊어질 수 있음. `worker-shutdown-timeout` 설정으로 완화 가능하나, 빈번한 설정 변경 시 위험 |
+| **Contour** | Envoy xDS API로 동적 설정 업데이트 | ⭐ **리로드 없이 설정 반영**. 기존 연결 100% 유지. Envoy의 근본적 아키텍처 장점 |
+| **Traefik** | 동적 설정 구조로 리로드 불필요 | ✅ 설정 변경 시 기존 연결 유지 |
+
+→ **Contour가 이 항목에서 가장 우수**. 그러나 Re-Fit 규모(RPS ~500, Ingress 설정 변경 빈도: 배포 시 또는 경로 추가 시로 매우 낮음)에서는 ingress-nginx의 리로드 빈도도 매우 낮아 실질적 영향이 제한적
+
+#### 최종 비교 종합
+
+| Ingress Controller | ① WS 경로별 타임아웃 | ② kubeadm 호환 | ③ 경량 + 단순 | ④ 리로드 연결 유지 | 종합 판정 |
+|:-------------------|:------------------|:-------------|:------------|:----------------|:---------|
+| **ingress-nginx** | ⭐ 가능 | ⭐ 즉시 동작 | ⭐ 최경량 + 표준 API | ⚠️ 리로드 시 위험 (완화 가능) | ⭐ **선정** |
+| **Contour** | ✅ 가능 | ✅ 호환 | ⚠️ 2계층 구조, HTTPProxy CRD | ⭐ 무중단 반영 | 차선 — 운영 복잡도 |
+| **Traefik** | ❌ 글로벌 전용 | ⭐ 즉시 동작 | ✅ 경량 | ✅ 무중단 반영 | 탈락 — 핵심 요구사항 미충족 |
+| **Kong** | ✅ 가능 | ✅ 호환 | ❌ 과잉 리소스 | ✅ | 탈락 — 과잉 스펙 + 리소스 |
+| **AWS ALB Controller** | ❌ ALB 단위 | ❌ EKS 전제 | ⭐ Pod 부하 없음 | — | 탈락 — 환경 부적합 |
+
+### 7.2 ingress-nginx 선정 근거 (상세)
+
+**① WebSocket 타임아웃 경로별 제어 — 채팅 연결 안정성의 핵심**
+
+Re-Fit의 커피챗은 WebSocket으로 동작하며 유휴 시간이 수십 분에 달합니다. ingress-nginx는 Ingress 어노테이션으로 **Ingress 리소스 단위** 타임아웃을 독립 제어합니다. `/ws` 경로용 Ingress에 `proxy-read-timeout: 3600`을 적용하고, `/api` 경로용 Ingress는 기본 60초를 유지하면 — WebSocket 채팅 연결 유지와 일반 API 느린 응답 감지를 동시에 달성합니다.
+
+- **Traefik**: 타임아웃이 EntryPoint(글로벌) 레벨에서만 설정 가능하여, 전체 트래픽에 3600초를 적용하면 일반 API의 느린 응답도 감지하지 못하는 부작용 발생. 이 제약은 커뮤니티에서 2018년부터 feature request(GitHub Issue #3237)로 요청 중이나 2025년 현재까지 미지원
+- **Contour**: HTTPProxy CRD의 `timeoutPolicy`로 경로별 제어가 가능하여 기능적으로는 동등. 다만 HTTPProxy CRD 학습과 Envoy 2계층 구조의 운영 비용이 추가됨
+- **AWS ALB Controller**: ALB `idle_timeout`은 ALB 리소스 단위로만 적용되어 경로별 차등 불가
+
+**② kubeadm 환경 완전 호환 — 추가 설정 없이 즉시 동작**
+
+AWS ALB Controller는 EKS 환경을 전제로 설계되어, kubeadm에서 사용하려면 `kubelet --cloud-provider=aws` 플래그, IAM OIDC 프로바이더 연동, VPC 서브넷 태깅, ServiceAccount → IAM 역할 매핑 등 부가 작업이 필요합니다. IRSA(IAM Roles for Service Accounts) 미지원 시 EC2 인스턴스에 광범위한 IAM 권한을 부여하거나 kube2iam 같은 추가 도구 도입이 불가피합니다. ingress-nginx는 `helm install ingress-nginx ingress-nginx/ingress-nginx` 한 줄로 어떤 K8s 환경에서든 즉시 배포·동작합니다.
+
+**③ 검증된 안정성 + 최소 리소스 — 제한된 Worker 자원에 최적**
+
+ingress-nginx는 ~100m CPU / 128Mi로 Worker 부담이 최소입니다. Worker 2~3대에 모든 워크로드를 수용해야 하는 Re-Fit 환경에서, Kong(~300m/512Mi)을 선택하면 BE Pod 1개분(250m/512Mi)에 해당하는 확장 여유를 잃습니다. 또한 K8s 표준 Ingress API를 그대로 사용하므로 HTTPProxy, IngressRoute 같은 전용 CRD 학습 없이 기존 K8s 지식만으로 운영할 수 있습니다.
+
+**④ Contour 대비 ingress-nginx를 선택한 이유**
+
+기능적으로 Contour는 경로별 타임아웃(HTTPProxy `timeoutPolicy`) + Envoy 동적 리로드(기존 연결 무중단 유지)에서 ingress-nginx보다 우수합니다. 그러나 Re-Fit 환경에서 다음 세 가지 이유로 ingress-nginx를 선정했습니다:
+
+1. **운영 복잡도**: Contour는 Envoy 데이터 플레인 + Contour 컨트롤 플레인의 2계층 구조로, 장애 발생 시 Envoy 레벨과 Contour 레벨 중 어디가 원인인지 분리 진단이 필요. kubeadm을 처음 도입하는 시점에서 Ingress Controller의 아키텍처 복잡도까지 추가하는 것은 운영 리스크
+2. **리소스 합산**: Contour Pod + Envoy Pod 합산 시 ~150m/~200Mi로 ingress-nginx(~100m/~128Mi) 대비 약 50% 더 소비
+3. **커뮤니티 레퍼런스**: CNCF 생태계에서 ingress-nginx의 채택률이 가장 높아(2024 CNCF Survey 기준 Ingress Controller 사용률 1위), 트러블슈팅 문서·Stack Overflow 답변이 압도적으로 많음. 같은 문제를 겪었을 때 해결까지의 시간이 짧음
+
+**⚠️ 리스크 인지: ingress-nginx 커뮤니티 프로젝트 EOL**
+
+커뮤니티 유지보수 ingress-nginx(`kubernetes/ingress-nginx`)는 **2026년 3월 EOL이 예정**되어 있으며, 이후 릴리스·버그 수정·보안 패치가 중단됩니다 (2025.03 CVE-2025-1974 사례처럼 미래 취약점이 방치될 위험). 단, F5/NGINX Inc.가 유지보수하는 상용 NGINX Ingress Controller(`nginxinc/kubernetes-ingress`)는 별도로 지속 지원됩니다.
+
+**대응 전략**: 현재 시점에서는 ingress-nginx로 시작하되, 이후 K8s Gateway API 기반 컨트롤러(Envoy Gateway, Traefik Gateway Provider 등)로의 마이그레이션을 계획합니다. Gateway API는 K8s 공식 차세대 트래픽 관리 표준으로, 경로별 타임아웃·트래픽 분할 등을 네이티브로 지원하며, 주요 Ingress Controller들이 Gateway API 호환을 이미 제공하고 있어 전환 비용이 낮습니다.
+
+**탈락 후보 요약:**
+
+| 후보 | 탈락 사유 |
+|:-----|:---------|
+| **AWS ALB Controller** | kubeadm에서 IAM/VPC/IRSA 연동 부담 과중 + ALB 단위 타임아웃으로 경로별 WebSocket 차등 제어 불가 |
+| **Traefik** | WebSocket 타임아웃이 EntryPoint 글로벌 레벨에서만 설정 가능(2025년 현재 경로별 제어 미지원). `/ws`에 3600초 적용 시 `/api` 경로도 동일 타임아웃이 적용되어 느린 응답 감지 불가 |
+| **Contour** | 기능적으로 우수(경로별 타임아웃 + 동적 리로드)하나, Envoy 2계층 운영 복잡도 + 커뮤니티 레퍼런스 규모가 Re-Fit 팀 상황과 부합하지 않음. 향후 Gateway API 전환 시 Envoy Gateway로의 경로가 열려 있어 차기 후보로 고려 |
+| **Kong** | 경로별 타임아웃 가능하나, DB-less 모드에서도 ~300m/512Mi 리소스 소비. API Gateway 기능(인증, Rate Limit)이 Spring Security + ALB WAF와 중복 → 기능 과잉 + 리소스 과잉 |
 
 ### 7.3 구성
 
@@ -516,7 +722,8 @@ Worker Node 스펙 결정 시 고려할 다섯 가지 요소:
 ### 7.5 WebSocket 설정
 
 - `proxy-read-timeout: 3600` (기본 60초 → 1시간): 유휴 채팅 연결 유지
-- `upstream-hash-by: "$remote_addr"`: 동일 사용자 → 같은 BE Pod 라우팅 (세션 재연결 오버헤드 감소)
+- `proxy-send-timeout: 3600`: 서버→클라이언트 방향 타임아웃도 동일하게 설정하여 양방향 유휴 연결 보호
+- `upstream-hash-by: "$http_x_forwarded_for"`: 동일 사용자 → 같은 BE Pod 라우팅 (세션 재연결 오버헤드 감소). **`$remote_addr`이 아닌 `$http_x_forwarded_for`를 사용하는 이유**: ALB 뒤에서는 모든 요청의 `$remote_addr`이 ALB IP로 고정되어 해시 분산이 불가능. `X-Forwarded-For` 헤더에 담긴 실제 클라이언트 IP를 기준으로 해시해야 사용자별 분산 동작
 - ALB `idle_timeout`: 3,600초 이상 필수 (ALB가 먼저 끊으면 ingress 설정 무관하게 WebSocket 종료)
 
 ---
@@ -624,7 +831,8 @@ Worker Node 스펙 결정 시 고려할 다섯 가지 요소:
 | Pod CrashLoopBackOff | 지수 백오프 재시작 | 로그 분석 → 버그 수정 배포 |
 | readinessProbe 실패 | 트래픽 자동 차단 | 원인 분석 (DB, 외부 API) |
 | Node NotReady | Pod 다른 노드로 재스케줄 | 노드 점검/교체 |
-| Control Plane 다운 | 없음 (단일 CP) | etcd 백업 복구 (30분 목표) |
+| Control Plane 1대 다운 | etcd 쿼럼 유지, 자동 페일오버. 서비스·스케줄링 무중단 | 장애 노드 점검/교체 후 `kubeadm join --control-plane`으로 재합류 |
+| Control Plane 2대 이상 다운 | 없음 (etcd 쿼럼 붕괴) | etcd S3 백업 기반 클러스터 재구축 |
 | Kafka/Redis 장애 | K8s 자동 재기동 (EBS 데이터 유지) | EBS 스냅샷 확인/복원 |
 
 
