@@ -195,17 +195,17 @@ graph TD
 
 | 워크로드 | 상시 수량 | 피크 수량 | CPU req / lim | Memory req / lim | 산정 근거 |
 |:---------|:---------|:---------|:-------------|:----------------|:---------|
-| **BE (Spring Boot)** | 2 Pod | 5 Pod (HPA) | 250m / 500m | 512Mi / 1Gi | JVM heap ~350MB(`-XX:MaxRAMPercentage=70%` 기준 512Mi의 70%) + 스레드 스택 + 메타스페이스. 250m CPU는 비시즌 RPS ~100 기준 Pod당 ~50 RPS 처리에 충분 |
+| **BE (Spring Boot)** | 2 Pod | 5 Pod (HPA) | 250m / 500m | 512Mi / 1Gi | JVM heap ~ 350MB(`-XX:MaxRAMPercentage=70%` 기준 512Mi의 70%) + 스레드 스택 + 메타스페이스. 250m CPU는 비시즌 RPS ~ 100 기준 Pod당 ~ 50 RPS 처리에 충분 |
 | **AI (FastAPI)** | 1 Pod | 2 Pod (HPA) | 200m / 400m | 256Mi / 512Mi | Python async 기반 경량 프로세스. 모델은 외부(RunPod) 호출이므로 메모리 점유 낮음. Kafka Consumer로 순차 처리 |
-| **Redis** | 1 Pod | 1 Pod (고정) | 100m / 200m | 256Mi / 512Mi | 세션 스토어 + Pub/Sub. CCU 5,000명 세션 데이터(세션당 ~1KB) = ~5MB. 실제 부하보다 Redis 내부 구조 오버헤드와 Pub/Sub 버퍼를 고려한 여유 할당 |
-| **Kafka** | 1 Pod | 1 Pod (고정) | 200m / 500m | 512Mi / 1Gi | AI 분석 요청 큐(일 ~2,500건). KRaft 모드 단일 브로커. 페이지 캐시를 위해 limits를 requests 대비 2배로 설정하여 처리량 안정화 |
+| **Redis** | 1 Pod | 1 Pod (고정) | 100m / 200m | 256Mi / 512Mi | 세션 스토어 + Pub/Sub. CCU 5,000명 세션 데이터(세션당 ~ 1KB) = ~ 5MB. 실제 부하보다 Redis 내부 구조 오버헤드와 Pub/Sub 버퍼를 고려한 여유 할당 |
+| **Kafka** | 1 Pod | 1 Pod (고정) | 200m / 500m | 512Mi / 1Gi | AI 분석 요청 큐(일 ~ 2,500건). KRaft 모드 단일 브로커. 페이지 캐시를 위해 limits를 requests 대비 2배로 설정하여 처리량 안정화 |
 | **Cilium Envoy Proxy** | 1 Pod | 1 Pod (고정) | 100m / 200m | 128Mi / 256Mi | Cilium Gateway API가 자동 생성하는 Envoy 프록시. L7 라우팅 전용. WebSocket 프록시는 연결 유지만 하므로 CPU/메모리 소모 미미 |
 
 #### `monitoring` 네임스페이스 워크로드
 
 | 워크로드 | 수량 | CPU req / lim | Memory req / lim | 산정 근거 |
 |:---------|:-----|:-------------|:----------------|:---------|
-| **Prometheus** | 1 Pod | 300m / 500m | 512Mi / 1Gi | 15초 scrape 주기 × 대상 ~15개 Pod. 메트릭 수집 시 메모리가 burst하므로 limits 2배 |
+| **Prometheus** | 1 Pod | 300m / 500m | 512Mi / 1Gi | 15초 scrape 주기 × 대상 ~ 15개 Pod. 메트릭 수집 시 메모리가 burst하므로 limits 2배 |
 | **Loki** | 1 Pod | 200m / 400m | 256Mi / 1Gi | 레이블만 인덱싱하여 Elasticsearch 대비 경량. 로그 인제스트 burst 시 메모리 급증 대비 limits 여유 |
 | **Grafana** | 1 Pod | 100m / 200m | 128Mi / 256Mi | 대시보드 조회 위주. 동시 사용자가 운영팀으로 제한되어 경량 |
 | **OTel Collector** | 노드당 1 (DaemonSet) | 100m / 200m | 128Mi / 256Mi | OTLP 수신 → Prometheus/Loki 라우팅. 노드당 고정 배치 |
@@ -224,10 +224,10 @@ graph TD
 
 | 네임스페이스 | CPU requests 합계 | Memory requests 합계 |
 |:-----------|:-----------------|:--------------------|
-| `refit-app` | 250m×2 + 200m + 100m + 200m + 100m = **1,100m** | 512Mi×2 + 256Mi + 256Mi + 512Mi + 128Mi = **2,176Mi (~2.1Gi)** |
-| `monitoring` | 300m + 200m + 100m + 100m×(노드 수) = **800 ~ 900m** | 512Mi + 256Mi + 128Mi + 128Mi×(노드 수) = **1,152 ~ 1,280Mi (~1.2Gi)** |
+| `refit-app` | 250m×2 + 200m + 100m + 200m + 100m = **1,100m** | 512Mi×2 + 256Mi + 256Mi + 512Mi + 128Mi = **2,176Mi ( ~ 2.1Gi)** |
+| `monitoring` | 300m + 200m + 100m + 100m×(노드 수) = **800 ~ 900m** | 512Mi + 256Mi + 128Mi + 128Mi×(노드 수) = **1,152 ~ 1,280Mi ( ~ 1.2Gi)** |
 | `argocd` | **300m** | **512Mi** |
-| **전체 합계** | **~2.2 ~ 2.3 core** | **~3.9 ~ 4.2Gi** |
+| **전체 합계** | ** ~ 2.2 ~ 2.3 core** | ** ~ 3.9 ~ 4.2Gi** |
 
 **피크(채용 시즌) 추가 requests:**
 
@@ -235,8 +235,8 @@ graph TD
 |:---------|:-----------|:---------|:-----------|
 | BE (2→5) | +3 | +750m | +1,536Mi |
 | AI (1→2) | +1 | +200m | +256Mi |
-| **확장분 합계** | | **+950m** | **+1,792Mi (~1.75Gi)** |
-| **피크 시 전체 합계** | | **~3.2 core** | **~5.9Gi** |
+| **확장분 합계** | | **+950m** | **+1,792Mi ( ~ 1.75Gi)** |
+| **피크 시 전체 합계** | | ** ~ 3.2 core** | ** ~ 5.9Gi** |
 
 ### 4.4 ResourceQuota
 
@@ -244,9 +244,9 @@ graph TD
 
 | 네임스페이스 | CPU requests 상한 | Memory requests 상한 | CPU limits 상한 | Memory limits 상한 | 근거 |
 |:-----------|:-----------------|:--------------------|:---------------|:------------------|:-----|
-| `refit-app` | **3 core** | **8Gi** | 6 core | 16Gi | 상시 ~1.1core + HPA 확장분 ~950m + 여유 ~950m. BE 5 Pod까지 확장해도 상한을 넘지 않음 |
-| `monitoring` | **1 core** | **4Gi** | 2 core | 8Gi | PLG + OTel 합산 ~900m. 메트릭 수집 burst 대비 약간의 여유 |
-| `argocd` | **500m** | **1Gi** | 1 core | 2Gi | ArgoCD 상시 사용 ~300m. Sync 작업 burst 대비 |
+| `refit-app` | **3 core** | **8Gi** | 6 core | 16Gi | 상시 ~ 1.1core + HPA 확장분 ~ 950m + 여유 ~ 950m. BE 5 Pod까지 확장해도 상한을 넘지 않음 |
+| `monitoring` | **1 core** | **4Gi** | 2 core | 8Gi | PLG + OTel 합산 ~ 900m. 메트릭 수집 burst 대비 약간의 여유 |
+| `argocd` | **500m** | **1Gi** | 1 core | 2Gi | ArgoCD 상시 사용 ~ 300m. Sync 작업 burst 대비 |
 
 ### 4.5 LimitRange
 
@@ -298,16 +298,16 @@ Control Plane 스펙 결정 시 고려할 네 가지 요소:
 
 | 고려 요소 | Re-Fit 산정 | 필요 자원 |
 |:---------|:-----------|:---------|
-| ① 시스템 컴포넌트 | kube-apiserver(~500MB) + etcd(~200MB) + controller-manager(~200MB) + scheduler(~100MB) + OS/kubelet(~600MB) | **메모리 ~1.6GB 상시 점유** |
-| ② etcd 데이터 | Worker 2~3대, 총 Pod 15~20개, Service/ConfigMap 등 소규모 오브젝트 → etcd DB 크기 수십 MB 이내 | **메모리 추가 부담 미미** |
-| ③ API 호출 빈도 | Worker 2~3대의 kubelet 하트비트(10초 주기) + HPA 메트릭 조회(15초 주기) + ArgoCD Sync(3분 주기) → 초당 요청 수 ~10건 미만 | **CPU 부담 매우 낮음** |
-| ④ 노드·Pod 규모 | 최대 Worker 3대, 상시 Pod ~15개 / 피크 시 ~20개 → K8s 공식 권장 최소 기준(2 vCPU, 2GB) 내 여유있게 수용 | **최소 사양 충족** |
+| ① 시스템 컴포넌트 | kube-apiserver( ~ 500MB) + etcd( ~ 200MB) + controller-manager( ~ 200MB) + scheduler( ~ 100MB) + OS/kubelet( ~ 600MB) | **메모리 ~ 1.6GB 상시 점유** |
+| ② etcd 데이터 | Worker 2 ~ 3대, 총 Pod 15 ~ 20개, Service/ConfigMap 등 소규모 오브젝트 → etcd DB 크기 수십 MB 이내 | **메모리 추가 부담 미미** |
+| ③ API 호출 빈도 | Worker 2 ~ 3대의 kubelet 하트비트(10초 주기) + HPA 메트릭 조회(15초 주기) + ArgoCD Sync(3분 주기) → 초당 요청 수 ~ 10건 미만 | **CPU 부담 매우 낮음** |
+| ④ 노드·Pod 규모 | 최대 Worker 3대, 상시 Pod ~ 15개 / 피크 시 ~ 20개 → K8s 공식 권장 최소 기준(2 vCPU, 2GB) 내 여유있게 수용 | **최소 사양 충족** |
 
 #### 왜 t3.medium (2 vCPU / 4GB)인가
 
-- **하한선 (t3.small, 2GB)**: 시스템 컴포넌트 ~1.6GB 소비 → 남은 400MB로는 etcd 스냅샷 생성(일시 ~500MB 급증)·kubectl 실행 등 운영 작업 시 OOM 위험 상존
-- **적정선 (t3.medium, 4GB)**: 시스템 컴포넌트 ~1.6GB + etcd 스냅샷/운영 여유 ~1GB + OS 파일 캐시 ~1.4GB → kubeadm 공식 최소 사양(2 vCPU, 2GB)의 2배 여유 확보
-- **상한선 (t3.large, 8GB)**: Worker 3대 / Pod 20개 미만 소규모 클러스터에서 8GB 과잉 → 추가 비용(월 ~$37)을 Worker에 할당하는 것이 전체 안정성에 더 효율적
+- **하한선 (t3.small, 2GB)**: 시스템 컴포넌트 ~ 1.6GB 소비 → 남은 400MB로는 etcd 스냅샷 생성(일시 ~ 500MB 급증)·kubectl 실행 등 운영 작업 시 OOM 위험 상존
+- **적정선 (t3.medium, 4GB)**: 시스템 컴포넌트 ~ 1.6GB + etcd 스냅샷/운영 여유 ~ 1GB + OS 파일 캐시 ~ 1.4GB → kubeadm 공식 최소 사양(2 vCPU, 2GB)의 2배 여유 확보
+- **상한선 (t3.large, 8GB)**: Worker 3대 / Pod 20개 미만 소규모 클러스터에서 8GB 과잉 → 추가 비용(월 ~ $37)을 Worker에 할당하는 것이 전체 안정성에 더 효율적
 
 #### Control Plane HA(3대) 구성을 선택한 이유
 
@@ -383,7 +383,7 @@ kubeadm HA 구성 시, 최초 CP에서 생성된 CA(인증 기관) 인증서를 
 |:---------|:-------------|:-----------|
 | **CP 장애 시 영향** | "신규 스케줄링 불가" + 연쇄 장애 복구 마비 | **1대 장애 시 무중단**, 자동 페일오버 |
 | **AZ 장애 시 영향** | CP가 해당 AZ에 있으면 CP도 함께 유실 | **3개 AZ에 분산 → 어느 AZ가 죽어도 2대 생존(쿼럼 유지)** |
-| **추가 비용** | 없음 | 인스턴스 2대 + NLB (월 +~$99, 약 +13만원) |
+| **추가 비용** | 없음 | 인스턴스 2대 + NLB (월 + ~ $99, 약 +13만원) |
 | **운영 복잡도** | 낮음 | 중간 (NLB + 인증서 관리 + etcd 모니터링) |
 | **복구 전략** | etcd S3 백업 + 수동 재구축 (30분) | 자동 페일오버. etcd 백업은 **전체 클러스터 재구축 시 2차 방어선**으로 유지 |
 
@@ -414,10 +414,10 @@ Worker Node 스펙 결정 시 고려할 다섯 가지 요소:
 | kubelet + containerd | 100m | 256Mi |
 | kube-proxy | 100m | 128Mi |
 | Cilium (CNI + eBPF) | 250m | 256Mi |
-| OS 커널 / 파일 캐시 | — | ~512Mi |
-| **소계 (노드당 고정 소모)** | **~450m** | **~1.15Gi** |
+| OS 커널 / 파일 캐시 | — | ~ 512Mi |
+| **소계 (노드당 고정 소모)** | ** ~ 450m** | ** ~ 1.15Gi** |
 
-→ t3.large (2 vCPU = 2000m / 8Gi) 기준, Pod에 할당 가능한 Allocatable 자원: **~1,550m CPU / ~6.85Gi Memory**
+→ t3.large (2 vCPU = 2000m / 8Gi) 기준, Pod에 할당 가능한 Allocatable 자원: ** ~ 1,550m CPU / ~ 6.85Gi Memory**
 
 **Step 2. 상시 워크로드 requests 합산 (비시즌 기준)**
 
@@ -430,8 +430,8 @@ Worker Node 스펙 결정 시 고려할 다섯 가지 요소:
 | Ingress (Cilium Envoy Proxy) | 1 Pod | 100m | 128Mi |
 | PLG (Prometheus + Loki + Grafana) | 각 1 Pod | 600m | 1Gi (합산) |
 | ArgoCD | 1 Pod | 200m | 512Mi |
-| OTel Collector (DaemonSet) | 노드당 1 | 100m × 2~3 = 200~300m | 128Mi × 2~3 |
-| **상시 합계** | | **~2.1 ~ 2.3 core** | **~3.9 ~ 4.2Gi** |
+| OTel Collector (DaemonSet) | 노드당 1 | 100m × 2 ~ 3 = 200 ~ 300m | 128Mi × 2 ~ 3 |
+| **상시 합계** | | ** ~ 2.1 ~ 2.3 core** | ** ~ 3.9 ~ 4.2Gi** |
 
 **Step 3. 피크 시(채용 시즌) HPA 확장 자원 산출**
 
@@ -439,45 +439,45 @@ Worker Node 스펙 결정 시 고려할 다섯 가지 요소:
 |:---------|:------------|:---------|:-----------|
 | BE (Spring Boot) | 2 → 5 Pod (+3) | 250m × 3 = 750m | 512Mi × 3 = 1.5Gi |
 | AI (FastAPI) | 1 → 2 Pod (+1) | 200m × 1 = 200m | 256Mi × 1 = 256Mi |
-| **확장분 합계** | | **~950m** | **~1.75Gi** |
+| **확장분 합계** | | ** ~ 950m** | ** ~ 1.75Gi** |
 
-→ **피크 시 총 필요 자원: ~3.2 core / ~5.9Gi**
+→ **피크 시 총 필요 자원: ~ 3.2 core / ~ 5.9Gi**
 
 **Step 4. 노드 수 결정**
 
 | 구성 | 총 Allocatable | 상시 워크로드 | 피크 시 | 여유율 (피크 대비) |
 |:-----|:--------------|:-----------|:-------|:----------------|
-| **Worker 2대** | ~3.1 core / ~13.7Gi | 충분 | CPU 여유 없음 | 최소 마지노선 |
-| **Worker 3대** | ~4.65 core / ~20.5Gi | 충분 | CPU 여유 ~31% | 안정적 운영 |
+| **Worker 2대** | ~ 3.1 core / ~ 13.7Gi | 충분 | CPU 여유 없음 | 최소 마지노선 |
+| **Worker 3대** | ~ 4.65 core / ~ 20.5Gi | 충분 | CPU 여유 ~ 31% | 안정적 운영 |
 
 → 비시즌 Worker 2대 운영, 채용 시즌 진입 직전 또는 실부하 테스트 시 3대로 확장하는 탄력적 운영
 
 #### 왜 t3.large (2 vCPU / 8GB)인가
 
-- **하한선 (t3.medium, 4GB)**: 시스템 예약(~1.15Gi) 후 Allocatable ~2.85Gi → BE 1개(512Mi) + Redis(256Mi) + Kafka(512Mi) = ~1.3Gi 소비 → Prometheus(~512Mi) 추가 시 여유 ~1Gi → HPA 확장 시 즉시 `Pending`. JVM의 높은 메모리 요구량 감안 시 **4GB 노드는 Pod 2~3개가 한계**
-- **적정선 (t3.large, 8GB)**: Allocatable ~6.85Gi → 상시(~4.2Gi) + HPA 확장분(~1.75Gi) 수용 + 메모리 스파이크 대비 여유 확보 → OOMKilled 위험 최소화
+- **하한선 (t3.medium, 4GB)**: 시스템 예약( ~ 1.15Gi) 후 Allocatable ~ 2.85Gi → BE 1개(512Mi) + Redis(256Mi) + Kafka(512Mi) = ~ 1.3Gi 소비 → Prometheus( ~ 512Mi) 추가 시 여유 ~ 1Gi → HPA 확장 시 즉시 `Pending`. JVM의 높은 메모리 요구량 감안 시 **4GB 노드는 Pod 2 ~ 3개가 한계**
+- **적정선 (t3.large, 8GB)**: Allocatable ~ 6.85Gi → 상시( ~ 4.2Gi) + HPA 확장분( ~ 1.75Gi) 수용 + 메모리 스파이크 대비 여유 확보 → OOMKilled 위험 최소화
 - **상한선 (t3.xlarge, 16GB)**: Node당 10Gi 이상 유휴 메모리 발생 → 월 비용 2배($75 → $150/대), 사용률 30% 미만 → 비용 대비 효율 급감
 
 #### 왜 t3 시리즈인가 (인스턴스 패밀리 선정 근거)
 
 | 인스턴스 패밀리 | 특성 | Re-Fit 적합도 |
 |:-------------|:-----|:-------------|
-| **t3 (Burstable)** | 기본 CPU 성능 보장 + 유휴 시 CPU 크레딧 적립, 버스트 시 사용. 워크로드 평균 사용률이 낮을 때 최적 | **최적** — 비시즌에는 CPU 사용률이 20~30% 수준이므로 크레딧이 충분히 쌓이고, 채용 시즌 피크에 버스트로 소화 |
-| m5/m6i (범용) | 고정 CPU 성능, 안정적이지만 비용이 t3 대비 ~30% 비쌈 | 적합하나 비용 과잉 — 상시 고부하가 아니므로 고정 성능에 대한 프리미엄이 불필요 |
+| **t3 (Burstable)** | 기본 CPU 성능 보장 + 유휴 시 CPU 크레딧 적립, 버스트 시 사용. 워크로드 평균 사용률이 낮을 때 최적 | **최적** — 비시즌에는 CPU 사용률이 20 ~ 30% 수준이므로 크레딧이 충분히 쌓이고, 채용 시즌 피크에 버스트로 소화 |
+| m5/m6i (범용) | 고정 CPU 성능, 안정적이지만 비용이 t3 대비 ~ 30% 비쌈 | 적합하나 비용 과잉 — 상시 고부하가 아니므로 고정 성능에 대한 프리미엄이 불필요 |
 | c5/c6i (컴퓨팅 최적화) | CPU 집약 워크로드 최적 | 부적합 — AI 연산은 외부(RunPod)에서 수행하므로 클러스터 내 CPU 집약 워크로드 없음 |
 | r5/r6i (메모리 최적화) | 대용량 메모리 워크로드 최적 | 부적합 — Redis/Kafka가 단일 Pod 경량 구성이므로 메모리 최적화 인스턴스는 과잉 |
 
-→ Re-Fit 트래픽의 대부분은 **비시즌(RPS ~100)** → t3 버스트 모델과 정확히 부합. 비시즌에 CPU 크레딧 적립, 채용 시즌 피크에 활용하는 비용 효율적 운영
+→ Re-Fit 트래픽의 대부분은 **비시즌(RPS ~ 100)** → t3 버스트 모델과 정확히 부합. 비시즌에 CPU 크레딧 적립, 채용 시즌 피크에 활용하는 비용 효율적 운영
 
 ### 월 비용 요약
 
 | 항목 | 스펙 | 수량 | 월 비용 (서울 리전, On-Demand) |
 |:-----|:-----|:-----|:---------------------------|
-| Control Plane (HA) | t3.medium | 3대 | ~$38 × 3 = ~$114 |
-| Internal NLB | TCP 6443 | 1개 | ~$18 |
-| Worker Node | t3.large | 2대 | ~$75 × 2 = ~$150 |
-| EBS (OS + PV) | gp3 | ~210GB | ~$20 |
-| **합계** | | | **~$302 (약 40만원)** |
+| Control Plane (HA) | t3.medium | 3대 | ~ $38 × 3 = ~ $114 |
+| Internal NLB | TCP 6443 | 1개 | ~ $18 |
+| Worker Node | t3.large | 2대 | ~ $75 × 2 = ~ $150 |
+| EBS (OS + PV) | gp3 | ~ 210GB | ~ $20 |
+| **합계** | | | ** ~ $302 (약 40만원)** |
 
 ---
 
@@ -512,7 +512,7 @@ Worker Node 스펙 결정 시 고려할 다섯 가지 요소:
 
 | 대상 | AntiAffinity 방식 | topologyKey | 근거 |
 |:-----|:-----------------|:-----------|:-----|
-| **BE (refit-be)** | preferred (weight: 100) | `kubernetes.io/hostname` | replicas 2~5. 노드 장애 시 채팅 연결 전체 유실 방지 |
+| **BE (refit-be)** | preferred (weight: 100) | `kubernetes.io/hostname` | replicas 2 ~ 5. 노드 장애 시 채팅 연결 전체 유실 방지 |
 | **AI (refit-ai)** | 미적용 | — | 상시 1 Pod → AntiAffinity 의미 없음. 피크 시 2 Pod이나, AI는 Kafka 비동기 처리이므로 동일 노드 배치도 무방 |
 | **Redis / Kafka** | 미적용 | — | 각 1 Pod 고정 → 분산 대상 없음 |
 
@@ -521,7 +521,7 @@ Worker Node 스펙 결정 시 고려할 다섯 가지 요소:
 - Taint/Toleration은 **특정 노드에 특정 워크로드만 배치**하기 위한 메커니즘
 - 일반적으로 앱 노드/인프라 노드를 분리할 때 사용 (예: `node-role=infra:NoSchedule`)
 - Re-Fit은 **단일 Worker Pool** 구조 → 모든 노드가 동일 역할
-  - 워크로드 분리가 필요할 만큼 노드 수가 많지 않음 (2~3대)
+  - 워크로드 분리가 필요할 만큼 노드 수가 많지 않음 (2 ~ 3대)
   - Taint 적용 시 특정 노드에만 Pod가 집중되어 오히려 자원 불균형 발생
   - 네임스페이스 + ResourceQuota로 논리적 격리 충분
 - → **Taint/Toleration 미사용**, 스케줄러 기본 분산 + AntiAffinity로 배치 최적화
@@ -554,7 +554,7 @@ Re-Fit 클러스터의 특성을 먼저 정리합니다:
 - 서비스(BE/AI), 인프라(Redis/Kafka), 운영(PLG/ArgoCD) Pod가 **동일 워커 노드 풀에 혼재**
 - Redis에 세션 토큰·채팅 메시지, Kafka에 이력서 분석 요청이 저장 — K8s 기본 상태에서는 **모든 Pod가 자유 접근 가능**
 - EKS가 아닌 **kubeadm 자체 구축 환경**
-- Worker 2~3대, 총 Pod ~20개의 소규모 클러스터
+- Worker 2 ~ 3대, 총 Pod ~ 20개의 소규모 클러스터
 
 이 특성에서 CNI가 해결해야 하는 세 가지 문제를 도출합니다:
 
@@ -569,7 +569,7 @@ Re-Fit 클러스터의 특성을 먼저 정리합니다:
 | CNI | ① NetworkPolicy (접근 제어) | ② kubeadm + AWS 호환 | ③ 네트워크 관측성 | 판정 |
 |:----|:-------------------------|:-------------------|:----------------|:-----|
 | **Cilium** | 우수 — L3/L4/L7 NetworkPolicy + DNS 기반 정책. Pod IP·포트뿐 아니라 HTTP 경로·DNS 이름 기반까지 세밀한 정책 가능 | 지원 — VXLAN 모드: AWS VPC 설정 변경 없이 즉시 동작 (Amazon Linux 2 커널 5.10+ 충족) | 우수 — **Hubble** 내장. 모든 Pod 간 트래픽 흐름을 실시간 시각화하고, `hubble observe --verdict DROPPED`로 차단된 트래픽 즉시 필터링 가능. Prometheus 메트릭 export로 기존 Grafana 대시보드와 통합 가능 | **선정** |
-| **Calico** | 지원 — L3/L4 NetworkPolicy 완전 지원 | 지원 — VXLAN 모드 즉시 동작 | 제한적 — `iptables -L`, `conntrack -L` 등 표준 도구로 디버깅은 가능하나, 규칙이 수십~수백 줄이 되면 수동 분석 비용이 높음. 트래픽 흐름 시각화 없음 | 차선 — 관측성 부족 |
+| **Calico** | 지원 — L3/L4 NetworkPolicy 완전 지원 | 지원 — VXLAN 모드 즉시 동작 | 제한적 — `iptables -L`, `conntrack -L` 등 표준 도구로 디버깅은 가능하나, 규칙이 수십 ~ 수백 줄이 되면 수동 분석 비용이 높음. 트래픽 흐름 시각화 없음 | 차선 — 관측성 부족 |
 | **Flannel** | 미지원 — NetworkPolicy **미지원** | 지원 — VXLAN 모드 즉시 동작 | 단순 | 탈락 — ①번 문제 해결 불가 |
 | **AWS VPC CNI** | 제한적 — 자체적으로는 제한적, Calico 병행 필요 | 미지원 — EKS 전제 설계. kubeadm에서 ENI 관리·IAM 연동 등 추가 작업 과중 | 지원 | 탈락 — ②번 문제 해결 불가 |
 | **Weave Net** | 지원 — NetworkPolicy 지원 | 지원 — 오버레이 즉시 동작 | 제한적 | 탈락 — 2024년 프로젝트 유지보수 중단(archive), 보안 패치 미지원 위험 |
@@ -605,7 +605,7 @@ Cilium은 **2024년 CNCF Graduated** 프로젝트로, 장기 지속성과 거버
 
 | 항목 | 영향 | 완화 방안 |
 |:-----|:-----|:---------|
-| 리소스 증가 | Cilium agent 노드당 ~250m/256Mi (Calico ~150m/128Mi 대비 +100m/+128Mi) | Ingress Controller를 Cilium Gateway API로 통합하면 별도 ingress Pod(~100m/128Mi) 불필요 → **순 증가분 미미** |
+| 리소스 증가 | Cilium agent 노드당 ~ 250m/256Mi (Calico ~ 150m/128Mi 대비 +100m/+128Mi) | Ingress Controller를 Cilium Gateway API로 통합하면 별도 ingress Pod( ~ 100m/128Mi) 불필요 → **순 증가분 미미** |
 | eBPF 학습 곡선 | eBPF 내부 동작 이해 필요 | 일상 운영은 `cilium status`, `hubble observe` 수준. eBPF 내부까지 이해할 필요 없음. Hubble UI가 직관적이라 진입 장벽 낮음 |
 
 ### 6.4 Cilium 네트워킹 모드: VXLAN 선택
@@ -614,11 +614,11 @@ Cilium은 여러 네트워킹 모드를 지원합니다:
 
 | 모드 | 동작 방식 | 장점 | 단점 |
 |:-----|:---------|:-----|:-----|
-| **VXLAN (오버레이)** | Pod 패킷을 VXLAN/Geneve 헤더로 캡슐화하여 노드 간 전송 | **AWS VPC 라우팅 테이블 수정 불필요**. 어떤 환경에서든 즉시 동작 | 캡슐화 오버헤드로 ~5 ~ 10% 레이턴시 추가 |
+| **VXLAN (오버레이)** | Pod 패킷을 VXLAN/Geneve 헤더로 캡슐화하여 노드 간 전송 | **AWS VPC 라우팅 테이블 수정 불필요**. 어떤 환경에서든 즉시 동작 | 캡슐화 오버헤드로 ~ 5 ~ 10% 레이턴시 추가 |
 | **Native Routing** | 호스트 라우팅 테이블을 직접 사용 | 캡슐화 없어 네이티브 성능 | AWS VPC에서 각 노드의 Pod CIDR을 라우팅 테이블에 등록 필요 |
 | **AWS ENI** | AWS ENI를 직접 Pod에 할당 | VPC 네이티브 IP, 최고 성능 | EKS 전제. kubeadm 환경에서 사용 불가 |
 
-→ kubeadm 환경에서 AWS VPC 라우팅 테이블을 수동 관리하는 부담을 피하기 위해 **VXLAN 모드**를 선택. Re-Fit의 내부 트래픽(BE↔Redis, BE↔Kafka)은 동일 노드 또는 인접 노드 간 통신이므로, VXLAN 오버헤드의 실질적 영향은 미미합니다 (노드 간 RTT ~0.5ms 추가 수준).
+→ kubeadm 환경에서 AWS VPC 라우팅 테이블을 수동 관리하는 부담을 피하기 위해 **VXLAN 모드**를 선택. Re-Fit의 내부 트래픽(BE↔Redis, BE↔Kafka)은 동일 노드 또는 인접 노드 간 통신이므로, VXLAN 오버헤드의 실질적 영향은 미미합니다 (노드 간 RTT ~ 0.5ms 추가 수준).
 
 ### 6.5 NetworkPolicy 적용
 
@@ -634,7 +634,7 @@ Cilium은 여러 네트워킹 모드를 지원합니다:
 
 | CIDR | 대역 | 선택 이유 |
 |:-----|:-----|:---------|
-| Pod CIDR | `10.244.0.0/16` | kubeadm 기본값. 최대 65,536개 Pod IP 확보. Re-Fit 규모(Pod ~20개)에서 충분하며, Cilium VXLAN과의 호환성이 검증된 기본 대역 |
+| Pod CIDR | `10.244.0.0/16` | kubeadm 기본값. 최대 65,536개 Pod IP 확보. Re-Fit 규모(Pod ~ 20개)에서 충분하며, Cilium VXLAN과의 호환성이 검증된 기본 대역 |
 | Service CIDR | `10.96.0.0/12` | kubeadm 기본값. 최대 1,048,576개 Service IP 확보. VPC CIDR(10.0.0.0/16)과 겹치지 않도록 대역 분리 |
 
 → 두 CIDR 모두 kubeadm 기본값을 그대로 사용. 기본값을 변경할 기술적 이유가 없으며, 커뮤니티 레퍼런스·트러블슈팅 문서가 기본 CIDR 기준으로 작성되어 있어 디버깅 시 참고 자료 활용이 용이
@@ -658,9 +658,9 @@ Gateway API는 K8s **공식 차세대 트래픽 관리 표준**입니다. 기존
 
 Re-Fit의 트래픽 특성을 먼저 정리합니다:
 
-- **두 가지 성격의 트래픽 공존**: REST API(`/api/*`)는 요청-응답 즉시 종료, WebSocket 채팅(`/ws/*`)은 수십 분~수 시간 장기 연결 유지
+- **두 가지 성격의 트래픽 공존**: REST API(`/api/*`)는 요청-응답 즉시 종료, WebSocket 채팅(`/ws/*`)은 수십 분 ~ 수 시간 장기 연결 유지
 - **kubeadm 자체 구축 환경**: 클라우드 전용 로드밸런서 컨트롤러 사용 제약
-- **제한된 노드 자원**: Worker 2~3대(t3.large)에 모든 워크로드 배치
+- **제한된 노드 자원**: Worker 2 ~ 3대(t3.large)에 모든 워크로드 배치
 - **장기 운영 가능성**: 새로 채택하는 도구가 곧 EOL되면 재선정·재학습 비용 발생
 
 이 특성에서 Ingress가 해결해야 하는 세 가지 문제를 도출합니다:
@@ -678,10 +678,10 @@ Re-Fit의 트래픽 특성을 먼저 정리합니다:
 | 후보 | ① 경로별 타임아웃 | ② kubeadm 호환 + 리소스 | ③ 장기 지속성 | 종합 판정 |
 |:-----|:---------------|:---------------------|:------------|:---------|
 | **Gateway API (Cilium 구현체)** | 우수 — HTTPRoute `timeouts` 필드로 **route 단위** 네이티브 제어 | 우수 — CNI(Cilium)에 통합되어 별도 Ingress Pod를 최소화하고, 내부적으로 Envoy 프록시 사용 | 우수 — K8s 공식 표준 + Cilium CNCF Graduated | **선정** |
-| **ingress-nginx** | 지원 — Ingress 어노테이션으로 리소스 단위 제어 (비표준) | 지원 — `helm install` 즉시 동작, ~100m/128Mi | 미지원 — **2026.03 커뮤니티 EOL**로 보안 패치 중단 | 탈락 — EOL |
+| **ingress-nginx** | 지원 — Ingress 어노테이션으로 리소스 단위 제어 (비표준) | 지원 — `helm install` 즉시 동작, ~ 100m/128Mi | 미지원 — **2026.03 커뮤니티 EOL**로 보안 패치 중단 | 탈락 — EOL |
 | **Contour** | 지원 — HTTPProxy CRD `timeoutPolicy` | 지원 — 호환 | 지원 — CNCF Incubating | 차선 — Envoy 2계층 운영 복잡도 |
 | **Traefik** | 미지원 — EntryPoint 글로벌 레벨에서만 설정 가능 (경로별 제어 **미지원**, GitHub Issue #3237) | 지원 — 즉시 동작, 경량 | 지원 — 활발한 개발 | 탈락 — ①번 문제 해결 불가 |
-| **Kong** | 지원 — KongIngress CRD로 라우트 단위 제어 | 미지원 — ~300m/512Mi (BE Pod 1개분 이상) | 지원 — 활발한 개발 | 탈락 — 과잉 리소스 + 기능 중복 |
+| **Kong** | 지원 — KongIngress CRD로 라우트 단위 제어 | 미지원 — ~ 300m/512Mi (BE Pod 1개분 이상) | 지원 — 활발한 개발 | 탈락 — 과잉 리소스 + 기능 중복 |
 | **AWS ALB Controller** | 미지원 — ALB 단위 타임아웃만 가능 (경로별 불가) | 미지원 — EKS 전제 설계 | 지원 — AWS 관리형 | 탈락 — ①②번 모두 해결 불가 |
 
 ### 7.3 Gateway API + Cilium 구현체 선정 근거
@@ -757,7 +757,7 @@ ingress-nginx 커뮤니티 프로젝트(`kubernetes/ingress-nginx`)는 **2026년
 | **ingress-nginx** | 2026.03 커뮤니티 EOL. 현 시점에서 신규 채택 시 보안 패치 중단 리스크. 경로별 타임아웃은 가능하나 비표준 어노테이션 의존 |
 | **Traefik** | WebSocket 타임아웃이 EntryPoint 글로벌 레벨에서만 설정 가능 (2018년부터 커뮤니티 feature request 중 미지원). 핵심 요구사항 미충족 |
 | **Contour** | 기능적으로 우수(경로별 타임아웃 + Envoy 동적 리로드)하나, HTTPProxy CRD 학습 + Envoy 2계층 운영 복잡도가 추가됨. Cilium Gateway API가 동일 Envoy 기반으로 더 적은 컴포넌트로 동일 기능 제공 |
-| **Kong** | DB-less 모드에서도 ~300m/512Mi 리소스 소비. API Gateway 기능(인증, Rate Limit)이 Spring Security + ALB WAF와 중복 → 기능 과잉 + 리소스 과잉 |
+| **Kong** | DB-less 모드에서도 ~ 300m/512Mi 리소스 소비. API Gateway 기능(인증, Rate Limit)이 Spring Security + ALB WAF와 중복 → 기능 과잉 + 리소스 과잉 |
 | **AWS ALB Controller** | kubeadm에서 IAM/VPC/IRSA 연동 부담 과중 + ALB 단위 타임아웃으로 경로별 WebSocket 차등 제어 불가 |
 
 ### 7.4 구성
