@@ -82,9 +82,9 @@ graph TD
                 NLB_CP --> CP1 & CP2 & CP3
             end
 
-            %% 인그레스 컨트롤러
+            %% 인그레스 (Gateway API)
             subgraph Ingress_Layer [Ingress Layer]
-                Ingress[Nginx Ingress]
+                Ingress[Cilium Gateway API]
             end
 
             %% 통합 워커 노드 풀
@@ -144,7 +144,7 @@ graph TD
 |:---------|:-----|:---------|
 | **BE (Spring Boot)** | Deployment | Self-Healing과 HPA가 채팅 안정성에 직결 |
 | **AI (FastAPI)** | Deployment | 채용 시즌 AI Pod만 독립 확장 필요 → BE와 분리 |
-| **Ingress Controller** | ingress-nginx | WebSocket 타임아웃 등 맞춤 라우팅 정책을 클러스터 레벨에서 직접 제어 |
+| **Gateway API** | Cilium Gateway API (Envoy 프록시) | K8s 공식 차세대 트래픽 관리 표준. CNI(Cilium)와 통합되어 경로별 타임아웃 제어 + 별도 Ingress Controller Pod 없이 동작 |
 | **Kafka** | Single Pod + EBS PV | RPS 500 규모에서 외부 MSK/EC2는 과잉 비용(월 $70 ~ 100 추가). 단일 Pod + EBS PV로 영속성 보장 + Self-Healing |
 | **Redis** | Single Pod + EBS PV | ElastiCache(월 ~ $25) 대비 내부 배치가 비용 효율적. EBS PV로 세션 데이터 영속화 |
 | **모니터링 (PLG)** | DaemonSet / StatefulSet | Pod 재시작, OOMKilled 등 클러스터 내부 이벤트를 실시간 수집하려면 클러스터 안에 위치 필요 |
@@ -179,7 +179,7 @@ graph TD
 
 | 네임스페이스 | 포함 워크로드 | 분리 목적 |
 |:-----------|:-----------|:---------|
-| `refit-app` | BE, AI, Redis, Kafka, Ingress | **서비스 핵심 워크로드** 전용. 사용자 트래픽을 직접 처리하는 컴포넌트만 배치 |
+| `refit-app` | BE, AI, Redis, Kafka, Gateway API (Cilium Envoy Proxy) | **서비스 핵심 워크로드** 전용. 사용자 트래픽을 직접 처리하는 컴포넌트만 배치 |
 | `monitoring` | Prometheus, Loki, Grafana, OTel Collector | **관측 스택** 격리. Prometheus의 메트릭 수집이나 Loki의 로그 인제스트가 서비스 Pod와 자원을 경합하지 않도록 분리 |
 | `argocd` | ArgoCD Server, Repo Server, Application Controller | **배포 파이프라인** 격리. Git Sync 작업이 서비스나 모니터링에 영향을 주지 않도록 독립 |
 
@@ -199,7 +199,7 @@ graph TD
 | **AI (FastAPI)** | 1 Pod | 2 Pod (HPA) | 200m / 400m | 256Mi / 512Mi | Python async 기반 경량 프로세스. 모델은 외부(RunPod) 호출이므로 메모리 점유 낮음. Kafka Consumer로 순차 처리 |
 | **Redis** | 1 Pod | 1 Pod (고정) | 100m / 200m | 256Mi / 512Mi | 세션 스토어 + Pub/Sub. CCU 5,000명 세션 데이터(세션당 ~1KB) = ~5MB. 실제 부하보다 Redis 내부 구조 오버헤드와 Pub/Sub 버퍼를 고려한 여유 할당 |
 | **Kafka** | 1 Pod | 1 Pod (고정) | 200m / 500m | 512Mi / 1Gi | AI 분석 요청 큐(일 ~2,500건). KRaft 모드 단일 브로커. 페이지 캐시를 위해 limits를 requests 대비 2배로 설정하여 처리량 안정화 |
-| **Ingress-nginx** | 1 Pod | 1 Pod (고정) | 100m / 200m | 128Mi / 256Mi | L7 라우팅 전용. WebSocket 프록시는 연결 유지만 하므로 CPU/메모리 소모 미미 |
+| **Cilium Envoy Proxy** | 1 Pod | 1 Pod (고정) | 100m / 200m | 128Mi / 256Mi | Cilium Gateway API가 자동 생성하는 Envoy 프록시. L7 라우팅 전용. WebSocket 프록시는 연결 유지만 하므로 CPU/메모리 소모 미미 |
 
 #### `monitoring` 네임스페이스 워크로드
 
@@ -399,10 +399,10 @@ Worker Node 스펙 결정 시 고려할 다섯 가지 요소:
 
 | 고려 요소 | 설명 |
 |:---------|:-----|
-| **① 시스템 예약 자원 (System Reserved)** | kubelet, containerd, OS 커널, CNI(Calico) 등이 노드 자원의 일부를 선점. 이 자원은 Pod에 할당할 수 없음 |
+| **① 시스템 예약 자원 (System Reserved)** | kubelet, containerd, OS 커널, CNI(Cilium) 등이 노드 자원의 일부를 선점. 이 자원은 Pod에 할당할 수 없음 |
 | **② 상시 워크로드 requests 합산** | 모든 Pod의 `resources.requests` 합계. 이것이 스케줄링 기준이며 노드 Allocatable 범위를 초과하면 Pod가 `Pending` 상태에 빠짐 |
 | **③ HPA 확장 여유분** | 피크 시 BE 2→5, AI 1→2로 확장될 때 추가 Pod를 수용할 수 있는 여유 자원 |
-| **④ DaemonSet 오버헤드** | 노드마다 1개씩 뜨는 DaemonSet(OTel Collector, kube-proxy, Calico 등)의 고정 자원 소모 |
+| **④ DaemonSet 오버헤드** | 노드마다 1개씩 뜨는 DaemonSet(OTel Collector, kube-proxy, Cilium 등)의 고정 자원 소모 |
 | **⑤ 메모리 특성 (JVM vs Python)** | Spring Boot(JVM)는 heap 메모리를 사전에 크게 예약하므로 메모리가 사이징의 제1 병목. FastAPI는 상대적으로 경량 |
 
 #### Re-Fit 환경 대입: Bottom-Up 워크로드 적산
@@ -413,11 +413,11 @@ Worker Node 스펙 결정 시 고려할 다섯 가지 요소:
 |:-----|:----|:-------|
 | kubelet + containerd | 100m | 256Mi |
 | kube-proxy | 100m | 128Mi |
-| Calico (CNI) | 150m | 128Mi |
+| Cilium (CNI + eBPF) | 250m | 256Mi |
 | OS 커널 / 파일 캐시 | — | ~512Mi |
-| **소계 (노드당 고정 소모)** | **~350m** | **~1Gi** |
+| **소계 (노드당 고정 소모)** | **~450m** | **~1.15Gi** |
 
-→ t3.large (2 vCPU = 2000m / 8Gi) 기준, Pod에 할당 가능한 Allocatable 자원: **~1,650m CPU / ~7Gi Memory**
+→ t3.large (2 vCPU = 2000m / 8Gi) 기준, Pod에 할당 가능한 Allocatable 자원: **~1,550m CPU / ~6.85Gi Memory**
 
 **Step 2. 상시 워크로드 requests 합산 (비시즌 기준)**
 
@@ -427,7 +427,7 @@ Worker Node 스펙 결정 시 고려할 다섯 가지 요소:
 | AI (FastAPI) | 1 Pod | 200m × 1 = 200m | 256Mi × 1 = 256Mi |
 | Redis | 1 Pod | 100m | 256Mi |
 | Kafka | 1 Pod | 200m | 512Mi |
-| Ingress-nginx | 1 Pod | 100m | 128Mi |
+| Ingress (Cilium Envoy Proxy) | 1 Pod | 100m | 128Mi |
 | PLG (Prometheus + Loki + Grafana) | 각 1 Pod | 600m | 1Gi (합산) |
 | ArgoCD | 1 Pod | 200m | 512Mi |
 | OTel Collector (DaemonSet) | 노드당 1 | 100m × 2~3 = 200~300m | 128Mi × 2~3 |
@@ -447,15 +447,15 @@ Worker Node 스펙 결정 시 고려할 다섯 가지 요소:
 
 | 구성 | 총 Allocatable | 상시 워크로드 | 피크 시 | 여유율 (피크 대비) |
 |:-----|:--------------|:-----------|:-------|:----------------|
-| **Worker 2대** | ~3.3 core / ~14Gi | ✅ 충분 | ⚠️ CPU 여유 ~3% | 최소 마지노선 |
-| **Worker 3대** | ~5.0 core / ~21Gi | ✅ 충분 | ✅ CPU 여유 ~36% | 안정적 운영 |
+| **Worker 2대** | ~3.1 core / ~13.7Gi | ✅ 충분 | ⚠️ CPU 여유 없음 | 최소 마지노선 |
+| **Worker 3대** | ~4.65 core / ~20.5Gi | ✅ 충분 | ✅ CPU 여유 ~31% | 안정적 운영 |
 
 → 비시즌 Worker 2대 운영, 채용 시즌 진입 직전 또는 실부하 테스트 시 3대로 확장하는 탄력적 운영
 
 #### 왜 t3.large (2 vCPU / 8GB)인가
 
-- **하한선 (t3.medium, 4GB)**: 시스템 예약(~1Gi) 후 Allocatable ~3Gi → BE 1개(512Mi) + Redis(256Mi) + Kafka(512Mi) = ~1.3Gi 소비 → Prometheus(~512Mi) 추가 시 여유 ~1.2Gi → HPA 확장 시 즉시 `Pending`. JVM의 높은 메모리 요구량 감안 시 **4GB 노드는 Pod 2~3개가 한계**
-- **적정선 (t3.large, 8GB)**: Allocatable ~7Gi → 상시(~4.2Gi) + HPA 확장분(~1.75Gi) 수용 + 메모리 스파이크 대비 여유 확보 → OOMKilled 위험 최소화
+- **하한선 (t3.medium, 4GB)**: 시스템 예약(~1.15Gi) 후 Allocatable ~2.85Gi → BE 1개(512Mi) + Redis(256Mi) + Kafka(512Mi) = ~1.3Gi 소비 → Prometheus(~512Mi) 추가 시 여유 ~1Gi → HPA 확장 시 즉시 `Pending`. JVM의 높은 메모리 요구량 감안 시 **4GB 노드는 Pod 2~3개가 한계**
+- **적정선 (t3.large, 8GB)**: Allocatable ~6.85Gi → 상시(~4.2Gi) + HPA 확장분(~1.75Gi) 수용 + 메모리 스파이크 대비 여유 확보 → OOMKilled 위험 최소화
 - **상한선 (t3.xlarge, 16GB)**: Node당 10Gi 이상 유휴 메모리 발생 → 월 비용 2배($75 → $150/대), 사용률 30% 미만 → 비용 대비 효율 급감
 
 #### 왜 t3 시리즈인가 (인스턴스 패밀리 선정 근거)
@@ -541,37 +541,86 @@ Worker Node 스펙 결정 시 고려할 다섯 가지 요소:
 
 ---
 
-## 6. CNI 선정: Calico (VXLAN 모드)
+## 6. CNI 선정: Cilium (VXLAN 모드)
 
-### 6.1 선정 기준: Re-Fit이 CNI에 요구하는 세 가지
+### CNI란
 
-| # | 요구사항 | Re-Fit에서 필요한 이유 |
-|:--|:---------|:---------------------|
-| ① | **NetworkPolicy 지원** | 클러스터 내부에 이력서·피드백 등 민감 유저 데이터를 다루는 Redis/Kafka가 존재. K8s 기본 상태에서는 모든 Pod가 서로 통신 가능(모두 허용)이므로, CNI 레벨에서 Pod 간 접근을 제어하는 NetworkPolicy 지원이 필수 |
-| ② | **kubeadm + AWS VPC 환경 호환** | EKS가 아닌 kubeadm 자체 구축 환경. AWS VPC 라우팅 테이블 조작이나 클라우드 전용 CNI 없이도 즉시 동작해야 함 |
-| ③ | **운영·디버깅 용이성** | 표준 Linux 네트워크 도구(`iptables -L`, `tcpdump`, `conntrack -L`)로 트러블슈팅 가능해야 함. 전용 디버깅 도구 학습 비용이 낮아야 함 |
+CNI(Container Network Interface)는 쿠버네티스 클러스터 내 **Pod 간 통신을 가능하게 하는 네트워크 플러그인**입니다. 쿠버네티스 자체는 "모든 Pod가 서로 통신할 수 있어야 한다"는 규칙만 정의하고, **실제 네트워크를 구현하는 것은 CNI의 몫**입니다. CNI 없이는 Pod에 IP가 할당되지 않고, Pod 간 통신 자체가 불가능합니다.
+
+### 6.1 Re-Fit 클러스터에서 CNI가 해결해야 하는 문제
+
+Re-Fit 클러스터의 특성을 먼저 정리합니다:
+
+- 서비스(BE/AI), 인프라(Redis/Kafka), 운영(PLG/ArgoCD) Pod가 **동일 워커 노드 풀에 혼재**
+- Redis에 세션 토큰·채팅 메시지, Kafka에 이력서 분석 요청이 저장 — K8s 기본 상태에서는 **모든 Pod가 자유 접근 가능**
+- EKS가 아닌 **kubeadm 자체 구축 환경**
+- Worker 2~3대, 총 Pod ~20개의 소규모 클러스터
+
+이 특성에서 CNI가 해결해야 하는 세 가지 문제를 도출합니다:
+
+| # | 문제 | 왜 문제인가 |
+|:--|:-----|:-----------|
+| ① | **Pod 간 접근 제어 (NetworkPolicy)** | 서비스·인프라·운영 Pod가 혼재하므로, Grafana나 ArgoCD에 보안 취약점이 발생하면 공격자가 해당 Pod를 거점으로 Redis/Kafka에 자유 접근 가능. **최소 권한 원칙(Least Privilege)**에 따라 BE Pod만 Redis/Kafka에 접근하도록 격리 필수 |
+| ② | **kubeadm + AWS VPC 환경 호환** | AWS VPC 위의 kubeadm 클러스터에서 VPC 라우팅 테이블 수동 관리 없이 Pod 네트워크가 즉시 구성되어야 함 |
+| ③ | **네트워크 관측성 (Observability)** | 네트워크 문제 발생 시 **원인을 빠르게 파악**할 수 있어야 함. "BE → Redis 연결 실패" 시 어떤 정책이 차단했는지, 어떤 Pod가 비정상 접근을 시도했는지 **실시간 확인** 가능해야 함 |
 
 ### 6.2 후보 비교
 
-| CNI | ① NetworkPolicy | ② kubeadm + AWS 호환 | ③ 운영·디버깅 용이성 | 판정 |
-|:----|:----------------|:-------------------|:-------------------|:-----|
-| **Calico** | ✅ L3/L4 NetworkPolicy 완전 지원 | ⭐ VXLAN 모드: AWS VPC 설정 변경 없이 즉시 동작 | ⭐ iptables 기반 → `iptables -L`, `conntrack -L` 등 표준 도구로 디버깅 가능. CNCF 생태계에서 가장 높은 CNI 채택률 | ⭐ **선정** |
-| **Cilium** | ⭐ L3/L4/L7 NetworkPolicy + DNS 기반 정책 | ✅ 호환 (Amazon Linux 2 커널 5.10+ 충족) | ❌ eBPF 기반이라 **iptables 없이 동작** → 기존 `iptables -L`, `conntrack -L` 무용지물. `cilium monitor`, `hubble` 등 전용 도구 학습 필요. kubeadm 첫 도입 시점에서 네트워크 디버깅 도구까지 새로 학습하는 것은 운영 리스크 | ⚠️ 탈락 — 디버깅 학습 비용 |
-| **Flannel** | ❌ NetworkPolicy **미지원** | ⭐ VXLAN 모드로 즉시 동작 | ⭐ 가장 단순 | ❌ 탈락 — 보안 격리 불가 |
-| **AWS VPC CNI** | ✅ NetworkPolicy 지원 (Calico 병행 시) | ❌ EKS 전제 설계. kubeadm에서는 별도 설치·VPC ENI 관리 필요 | ✅ | ❌ 탈락 — 환경 부적합 |
+| CNI | ① NetworkPolicy (접근 제어) | ② kubeadm + AWS 호환 | ③ 네트워크 관측성 | 판정 |
+|:----|:-------------------------|:-------------------|:----------------|:-----|
+| **Cilium** | ⭐ L3/L4/L7 NetworkPolicy + DNS 기반 정책. Pod IP·포트뿐 아니라 HTTP 경로·DNS 이름 기반까지 세밀한 정책 가능 | ✅ VXLAN 모드: AWS VPC 설정 변경 없이 즉시 동작 (Amazon Linux 2 커널 5.10+ 충족) | ⭐ **Hubble** 내장 — 모든 Pod 간 트래픽 흐름을 실시간 시각화. `hubble observe --verdict DROPPED`로 차단된 트래픽 즉시 필터링. Prometheus 메트릭 export → 기존 Grafana 대시보드에 네트워크 관측 통합 | ⭐ **선정** |
+| **Calico** | ✅ L3/L4 NetworkPolicy 완전 지원 | ⭐ VXLAN 모드 즉시 동작 | ⚠️ `iptables -L`, `conntrack -L` 등 표준 도구로 디버깅은 가능하나, 규칙이 수십~수백 줄이 되면 수동 분석 비용이 높음. 트래픽 흐름 시각화 없음 | 차선 — 관측성 부족 |
+| **Flannel** | ❌ NetworkPolicy **미지원** | ⭐ VXLAN 모드 즉시 동작 | ⭐ 가장 단순 | ❌ 탈락 — ①번 문제 해결 불가 |
+| **AWS VPC CNI** | ⚠️ 자체적으로는 제한적, Calico 병행 필요 | ❌ EKS 전제 설계. kubeadm에서 ENI 관리·IAM 연동 등 추가 작업 과중 | ✅ | ❌ 탈락 — ②번 문제 해결 불가 |
+| **Weave Net** | ✅ NetworkPolicy 지원 | ✅ 오버레이 즉시 동작 | ⚠️ | ❌ 탈락 — 2024년 프로젝트 유지보수 중단(archive), 보안 패치 미지원 위험 |
 
-### 6.3 Calico 네트워킹 모드: VXLAN 선택
+### 6.3 Cilium 선정 근거 (상세)
 
-Calico는 두 가지 네트워킹 모드를 제공합니다:
+**① Pod 간 접근 제어 — 최소 권한 원칙 적용**
+
+Calico의 L3/L4 NetworkPolicy만으로도 "BE Pod만 Redis 6379 접근 허용"은 구현 가능합니다. 그러나 Cilium은 L7까지 지원하여, 향후 "특정 HTTP 경로만 허용"이나 "특정 DNS 이름으로의 아웃바운드만 허용" 등 더 세밀한 정책으로 확장할 수 있습니다. 현재는 L3/L4 수준의 정책만 사용하더라도, 서비스 성장에 따른 보안 요구사항에 대응할 여지를 확보합니다.
+
+**② kubeadm + AWS 환경 호환**
+
+Cilium VXLAN 모드는 AWS VPC의 라우팅 테이블이나 ENI 설정 변경 없이 즉시 동작합니다. 유일한 요구사항은 **커널 5.10 이상**인데, Re-Fit이 사용하는 Amazon Linux 2의 기본 커널이 5.10이므로 추가 조치 없이 충족됩니다.
+
+**③ 네트워크 관측성 — Hubble + 기존 PLG 스택 통합**
+
+Cilium을 선정한 결정적 이유입니다. Re-Fit은 이미 **Prometheus + Grafana** 기반 모니터링 스택을 운영하고 있습니다. Cilium에 내장된 Hubble은:
+
+| 기능 | 상세 |
+|:-----|:-----|
+| **실시간 트래픽 시각화** | `hubble observe --from-pod refit-be --to-pod refit-redis` → BE↔Redis 간 모든 트래픽과 적용된 정책을 즉시 확인 |
+| **차단 트래픽 필터링** | `hubble observe --verdict DROPPED` → NetworkPolicy에 의해 차단된 트래픽만 필터링하여 정책 오류 즉시 진단 |
+| **Prometheus 메트릭 연동** | Hubble이 네트워크 메트릭(RPS, 에러율, 레이턴시)을 Prometheus 형식으로 export → **기존 Grafana 대시보드에 네트워크 관측 패널을 추가**하여 별도 도구 없이 통합 관측 가능 |
+| **DNS 관측** | Pod 간 DNS 쿼리 추적 → 잘못된 Service 이름이나 DNS 해석 오류를 즉시 파악 |
+
+→ Calico의 `iptables -L` 기반 수동 디버깅 대비, Hubble은 **원인 파악까지의 시간을 단축**합니다. 별도 도구가 아니라 기존 PLG 스택에 통합되므로 추가 인프라 비용이 없습니다.
+
+**④ 프로젝트 지속성**
+
+Cilium은 **2024년 CNCF Graduated** 프로젝트로, 장기 지속성과 거버넌스가 보장됩니다. 또한 Cilium은 CNI 역할뿐 아니라 **Gateway API 구현체**를 내장하고 있어, Ingress Controller와 통합 운영이 가능합니다 (→ 7장에서 상세).
+
+**Calico 대비 인지해야 할 비용:**
+
+| 항목 | 영향 | 완화 방안 |
+|:-----|:-----|:---------|
+| 리소스 증가 | Cilium agent 노드당 ~250m/256Mi (Calico ~150m/128Mi 대비 +100m/+128Mi) | Ingress Controller를 Cilium Gateway API로 통합하면 별도 ingress Pod(~100m/128Mi) 불필요 → **순 증가분 미미** |
+| eBPF 학습 곡선 | eBPF 내부 동작 이해 필요 | 일상 운영은 `cilium status`, `hubble observe` 수준. eBPF 내부까지 이해할 필요 없음. Hubble UI가 직관적이라 진입 장벽 낮음 |
+
+### 6.4 Cilium 네트워킹 모드: VXLAN 선택
+
+Cilium은 여러 네트워킹 모드를 지원합니다:
 
 | 모드 | 동작 방식 | 장점 | 단점 |
 |:-----|:---------|:-----|:-----|
-| **VXLAN (오버레이)** | Pod 패킷을 VXLAN 헤더로 캡슐화하여 노드 간 전송 | ⭐ **AWS VPC 라우팅 테이블 수정 불필요**. 어떤 환경에서든 즉시 동작 | 캡슐화 오버헤드 ~5~10% 레이턴시 추가 |
-| **BGP (라우팅)** | Pod IP를 BGP 프로토콜로 직접 라우팅 | 캡슐화 없어 네이티브 성능 | AWS VPC에서 각 노드의 Pod CIDR을 라우팅 테이블에 등록 필요. 노드 추가/삭제 시 라우팅 테이블 동기화 필요 |
+| **VXLAN (오버레이)** | Pod 패킷을 VXLAN/Geneve 헤더로 캡슐화하여 노드 간 전송 | ⭐ **AWS VPC 라우팅 테이블 수정 불필요**. 어떤 환경에서든 즉시 동작 | 캡슐화 오버헤드로 ~5~10% 레이턴시 추가 |
+| **Native Routing** | 호스트 라우팅 테이블을 직접 사용 | 캡슐화 없어 네이티브 성능 | AWS VPC에서 각 노드의 Pod CIDR을 라우팅 테이블에 등록 필요 |
+| **AWS ENI** | AWS ENI를 직접 Pod에 할당 | VPC 네이티브 IP, 최고 성능 | EKS 전제. kubeadm 환경에서 사용 불가 |
 
 → kubeadm 환경에서 AWS VPC 라우팅 테이블을 수동 관리하는 부담을 피하기 위해 **VXLAN 모드**를 선택. Re-Fit의 내부 트래픽(BE↔Redis, BE↔Kafka)은 동일 노드 또는 인접 노드 간 통신이므로, VXLAN 오버헤드의 실질적 영향은 미미합니다 (노드 간 RTT ~0.5ms 추가 수준).
 
-### 6.4 NetworkPolicy 적용
+### 6.5 NetworkPolicy 적용
 
 | 정책 | 방향 | 허용 대상 | 차단 대상 |
 |:-----|:-----|:---------|:---------|
@@ -579,152 +628,161 @@ Calico는 두 가지 네트워킹 모드를 제공합니다:
 | Redis/Kafka Ingress | 인바운드 | `app: refit-be` 라벨을 가진 Pod만 | PLG, ArgoCD 등 인가되지 않은 Pod의 직접 접근 차단 |
 | AI Pod Egress | 아웃바운드 | Kafka(9092), RunPod API(외부) | Redis 직접 접근 불필요 → 차단 |
 
-→ 이력서·피드백 등 민감 데이터가 저장된 Redis/Kafka에 **BE Pod만 접근 가능**하도록 격리
+→ 최소 권한 원칙에 따라 Redis/Kafka에는 **BE Pod만 접근 가능**하도록 격리. Cilium의 Hubble로 차단된 트래픽을 실시간 모니터링하여 정책 오류를 즉시 감지
 
-### 6.5 네트워크 CIDR
+### 6.6 네트워크 CIDR
 
 | CIDR | 대역 | 선택 이유 |
 |:-----|:-----|:---------|
-| Pod CIDR | `10.244.0.0/16` | kubeadm 기본값. 최대 65,536개 Pod IP 확보. Re-Fit 규모(Pod ~20개)에서 충분하며, Calico VXLAN과의 호환성이 검증된 기본 대역 |
+| Pod CIDR | `10.244.0.0/16` | kubeadm 기본값. 최대 65,536개 Pod IP 확보. Re-Fit 규모(Pod ~20개)에서 충분하며, Cilium VXLAN과의 호환성이 검증된 기본 대역 |
 | Service CIDR | `10.96.0.0/12` | kubeadm 기본값. 최대 1,048,576개 Service IP 확보. VPC CIDR(10.0.0.0/16)과 겹치지 않도록 대역 분리 |
 
 → 두 CIDR 모두 kubeadm 기본값을 그대로 사용. 기본값을 변경할 기술적 이유가 없으며, 커뮤니티 레퍼런스·트러블슈팅 문서가 기본 CIDR 기준으로 작성되어 있어 디버깅 시 참고 자료 활용이 용이
 
 ---
 
-## 7. Ingress 설계
+## 7. Ingress 설계: Gateway API (Cilium 구현체)
 
-### 7.1 Ingress Controller 선정
+### Gateway API란
 
-> **ingress-nginx를 선정**
+Gateway API는 K8s **공식 차세대 트래픽 관리 표준**입니다. 기존 Ingress API를 대체하기 위해 K8s SIG-Network에서 설계했으며, 2023.10 v1.0 GA 이후 주요 구현체들이 안정화되었습니다. Gateway API는 **스펙(규칙)**이고, 이를 실행하는 **구현체**를 별도로 선택해야 합니다.
 
-#### 선정 기준: Re-Fit이 Ingress Controller에 요구하는 네 가지
+| | 기존 Ingress API | Gateway API |
+|:--|:---------------|:-----------|
+| 타임아웃 제어 | 구현체별 어노테이션 (비표준) | **HTTPRoute `timeouts` 필드로 표준화** |
+| 경로별 설정 | 구현체에 따라 다름 | **route 단위 설정이 기본 설계** |
+| 역할 분리 | 단일 리소스에 모든 설정 | Gateway(인프라팀) / HTTPRoute(개발자) 분리 |
+| 프로젝트 지속성 | ingress-nginx: 2026.03 EOL | K8s SIG-Network 공식 표준, **EOL 없음** |
 
-Re-Fit 서비스와 현재 인프라 환경에서 Ingress Controller가 반드시 충족해야 할 요구사항을 네 가지로 정의하고, 이를 기준으로 후보를 평가했습니다.
+### 7.1 Re-Fit에서 Ingress가 해결해야 하는 문제
 
-| # | 요구사항 | Re-Fit에서 필요한 이유 |
-|:--|:---------|:---------------------|
-| ① | **WebSocket 타임아웃 경로별 세밀 제어** | 커피챗은 WebSocket 장기 연결(수십 분 ~ 수 시간) 기반. `/ws` 경로에는 `read-timeout: 3600s`를 적용하되, `/api` 경로는 기본 60초를 유지하여 일반 API의 느린 응답은 빠르게 감지해야 함. **경로별 차등 타임아웃 필수** |
-| ② | **kubeadm 환경 완전 호환** | EKS가 아닌 kubeadm 자체 구축 클러스터에서 운영. 클라우드 프로바이더 API(IAM, VPC 태깅 등)에 의존하는 컨트롤러는 추가 설정 부담이 과중 |
-| ③ | **경량 리소스 + 운영 단순성** | Worker 2~3대(t3.large)에 BE/AI/Redis/Kafka/PLG를 모두 수용해야 하는 제한된 자원 환경. Ingress Controller의 리소스 점유는 최소화되어야 하며, 추가 의존성(외부 DB, 전용 CRD 학습)이 적어야 함 |
-| ④ | **설정 변경 시 기존 WebSocket 연결 유지** | Ingress 설정(경로 추가, 타임아웃 변경 등) 적용 시 NGINX는 worker 프로세스 리로드가 발생하여 기존 WebSocket 연결이 끊어질 수 있음. 채팅 중인 사용자 연결 보호 측면에서 평가 필요 |
+Re-Fit의 트래픽 특성을 먼저 정리합니다:
 
-#### 후보별 상세 평가
+- **두 가지 성격의 트래픽 공존**: REST API(`/api/*`)는 요청-응답 즉시 종료, WebSocket 채팅(`/ws/*`)은 수십 분~수 시간 장기 연결 유지
+- **kubeadm 자체 구축 환경**: 클라우드 전용 로드밸런서 컨트롤러 사용 제약
+- **제한된 노드 자원**: Worker 2~3대(t3.large)에 모든 워크로드 배치
+- **장기 운영 가능성**: 새로 채택하는 도구가 곧 EOL되면 재선정·재학습 비용 발생
+
+이 특성에서 Ingress가 해결해야 하는 세 가지 문제를 도출합니다:
+
+| # | 문제 | 왜 문제인가 |
+|:--|:-----|:-----------|
+| ① | **경로별 타임아웃 차등 제어** | `/ws` 경로에 짧은 타임아웃(60초)이 적용되면 정상 채팅 연결이 강제 종료됨. 반대로 `/api` 경로에 3,600초가 적용되면 버려진 연결이 오래 유지되어 프록시 자원 낭비. **경로마다 다른 타임아웃**이 필수 |
+| ② | **kubeadm 환경 호환 + 최소 리소스** | 클라우드 API에 의존하면 추가 설정 부담 과중. Worker 자원이 제한적이므로 Ingress 자체의 리소스 점유 최소화 필요 |
+| ③ | **장기 지속 가능한 기술 선택** | 새로 채택하는 도구의 EOL이 임박하면 곧 재전환이 필요. **K8s 공식 표준 기반**으로 장기 지속성을 확보해야 함 |
+
+### 7.2 후보 비교
 
 > 각 항목의 평가는 공식 문서·GitHub Issue·커뮤니티 벤치마크를 기반으로 작성했습니다.
 
-**① WebSocket 타임아웃 경로별 제어 비교**
+| 후보 | ① 경로별 타임아웃 | ② kubeadm 호환 + 리소스 | ③ 장기 지속성 | 종합 판정 |
+|:-----|:---------------|:---------------------|:------------|:---------|
+| **Gateway API (Cilium 구현체)** | ⭐ HTTPRoute `timeouts` 필드로 **route 단위** 네이티브 제어 | ⭐ CNI(Cilium)에 통합 → 별도 Ingress Pod 최소화. 내부적으로 Envoy 프록시 사용 | ⭐ K8s 공식 표준 + Cilium CNCF Graduated | ⭐ **선정** |
+| **ingress-nginx** | ✅ Ingress 어노테이션으로 리소스 단위 제어 (비표준) | ⭐ `helm install` 즉시 동작, ~100m/128Mi | ❌ **2026.03 커뮤니티 EOL** — 보안 패치 중단 | 탈락 — EOL |
+| **Contour** | ✅ HTTPProxy CRD `timeoutPolicy` | ✅ 호환 | ✅ CNCF Incubating | 차선 — Envoy 2계층 운영 복잡도 |
+| **Traefik** | ❌ EntryPoint 글로벌 레벨에서만 설정 가능 (경로별 제어 **미지원**, GitHub Issue #3237) | ⭐ 즉시 동작, 경량 | ✅ 활발한 개발 | 탈락 — ①번 문제 해결 불가 |
+| **Kong** | ✅ KongIngress CRD로 라우트 단위 제어 | ❌ ~300m/512Mi (BE Pod 1개분 이상) | ✅ 활발한 개발 | 탈락 — 과잉 리소스 + 기능 중복 |
+| **AWS ALB Controller** | ❌ ALB 단위 타임아웃만 (경로별 불가) | ❌ EKS 전제 설계 | ✅ AWS 관리형 | 탈락 — ①②번 모두 해결 불가 |
 
-| Ingress Controller | 경로별 타임아웃 제어 | 제어 방식 | 공식 문서 근거 |
-|:-------------------|:-----------------|:---------|:------------|
-| **ingress-nginx** | ⭐ **가능** | Ingress 어노테이션(`nginx.ingress.kubernetes.io/proxy-read-timeout`)이 **Ingress 리소스 단위**로 적용. `/ws`용 Ingress와 `/api`용 Ingress를 분리하면 경로별 차등 타임아웃 즉시 구현 | [kubernetes.github.io/ingress-nginx/user-guide/nginx-configuration/annotations](https://kubernetes.github.io/ingress-nginx/user-guide/nginx-configuration/annotations/) |
-| **Traefik** | ❌ **불가** | `readTimeout`, `writeTimeout`, `idleTimeout`은 **EntryPoint(글로벌) 레벨**에서만 설정 가능. 경로별·서비스별 타임아웃 오버라이드는 2018년부터 커뮤니티에서 요청 중이나 **2025년 현재까지 미지원** (Traefik GitHub Issue #3237, #5765) | [doc.traefik.io/traefik/routing/entrypoints/#respondingtimeouts](https://doc.traefik.io/traefik/routing/entrypoints/) |
-| **Contour** | ✅ **가능** | HTTPProxy CRD의 `routes[].timeoutPolicy`로 **경로(route) 단위** `idle`, `response` 타임아웃 설정 가능. `enableWebsockets: true` 플래그와 결합하여 WebSocket 경로에만 장기 타임아웃 적용 | [projectcontour.io/docs/v1.29/config/api/#route](https://projectcontour.io/docs/v1.29/config/api/) |
-| **Kong** | ✅ **가능** | `KongIngress` CRD의 `proxy.read_timeout`, `proxy.write_timeout`으로 **서비스/라우트 단위** 타임아웃 설정. 기본값 60,000ms를 WebSocket 라우트에만 3,600,000ms로 오버라이드 가능 | [docs.konghq.com/kubernetes-ingress-controller/latest/references/custom-resources](https://docs.konghq.com/kubernetes-ingress-controller/) |
-| **AWS ALB Controller** | ❌ **불가** | 타임아웃은 ALB 리소스의 `idle_timeout.timeout_seconds`에 종속. ALB 단위(=전체 Ingress)로만 제어되어 **경로별 차등 타임아웃 불가** | [docs.aws.amazon.com/elasticloadbalancing/latest/application/application-load-balancers.html](https://docs.aws.amazon.com/elasticloadbalancing/) |
+### 7.3 Gateway API + Cilium 구현체 선정 근거
 
-→ WebSocket 타임아웃 경로별 제어가 가능한 후보: **ingress-nginx, Contour, Kong** (3개)
-→ 불가능한 후보: **Traefik**(글로벌 전용), **AWS ALB Controller**(ALB 단위 전용)
+**① 경로별 타임아웃 — K8s 표준 필드로 네이티브 제어**
 
-**② kubeadm 호환성 비교**
+Gateway API의 `HTTPRoute`는 `rules[].timeouts` 필드를 **표준 스펙**으로 제공합니다. 구현체별 어노테이션이 아니라 K8s 공식 API의 일부이므로, 구현체를 교체하더라도 동일한 설정이 그대로 동작합니다.
 
-| Ingress Controller | kubeadm 호환성 | 설치 난이도 |
-|:-------------------|:-------------|:-----------|
-| **ingress-nginx** | ⭐ 환경 무관. `helm install` 한 줄로 즉시 동작 | 최저 |
-| **Traefik** | ⭐ 환경 무관. Helm/YAML 즉시 설치 | 최저 |
-| **Contour** | ✅ 환경 무관. Helm 설치 가능 | 낮음 |
-| **Kong** | ✅ 환경 무관 | 중간 (DB-less 모드 설정 필요) |
-| **AWS ALB Controller** | ❌ EKS 전제 설계. kubeadm에서 사용 시 `kubelet --cloud-provider=aws` 플래그, IAM OIDC 프로바이더 연동, VPC 서브넷 태깅, ServiceAccount → IAM 역할 매핑 등 부가 작업 필요 | 높음 |
+```yaml
+# /ws 경로: WebSocket 장기 연결 유지
+apiVersion: gateway.networking.k8s.io/v1
+kind: HTTPRoute
+metadata:
+  name: refit-ws
+spec:
+  parentRefs:
+    - name: refit-gateway
+  rules:
+    - matches:
+        - path:
+            type: PathPrefix
+            value: /ws
+      timeouts:
+        request: 3600s        # WebSocket 연결 최대 1시간
+        backendRequest: 3600s
+      backendRefs:
+        - name: refit-be-svc
+          port: 8080
+---
+# /api 경로: 일반 API 기본 타임아웃
+apiVersion: gateway.networking.k8s.io/v1
+kind: HTTPRoute
+metadata:
+  name: refit-api
+spec:
+  parentRefs:
+    - name: refit-gateway
+  rules:
+    - matches:
+        - path:
+            type: PathPrefix
+            value: /api
+      timeouts:
+        request: 60s           # API 응답 60초 초과 시 타임아웃
+        backendRequest: 60s
+      backendRefs:
+        - name: refit-be-svc
+          port: 8080
+```
 
-→ **AWS ALB Controller 탈락**: kubeadm 환경에서의 설정 복잡도가 과도
+- **ingress-nginx**: 동일 기능을 어노테이션(`nginx.ingress.kubernetes.io/proxy-read-timeout`)으로 구현하나, 이는 NGINX 전용 비표준 설정. 구현체 교체 시 설정 재작성 필요
+- **Traefik**: 타임아웃이 EntryPoint(글로벌) 레벨에서만 설정 가능하여 경로별 차등 자체가 **불가능**
 
-**③ 리소스 사용량 + 운영 복잡도 비교**
+**② CNI와 통합 운영 — 컴포넌트 수 최소화**
 
-| Ingress Controller | 리소스 사용량 (idle 기준) | 추가 의존성 | K8s 표준 Ingress API 지원 |
-|:-------------------|:----------------------|:-----------|:----------------------|
-| **ingress-nginx** | ⭐ ~100m CPU / ~128Mi | 없음 | ✅ 표준 Ingress API 그대로 사용 |
-| **Traefik** | ~130m CPU / ~160Mi | 없음 (IngressRoute CRD 선택사항) | ✅ 표준 Ingress API 지원 + 자체 IngressRoute CRD 병행 |
-| **Contour** | ~150m CPU / ~200Mi (Contour + Envoy 합산) | Envoy 데이터 플레인 별도 Pod | ⚠️ 표준 Ingress API 지원하나, 고급 기능은 전용 HTTPProxy CRD 필요 |
-| **Kong** | ~300m CPU / ~512Mi (DB-less 모드) | DB 모드 시 PostgreSQL 별도 필요 | ⚠️ 표준 Ingress API 지원하나, 타임아웃 등 고급 기능은 KongIngress CRD 필요 |
+Cilium을 CNI로 이미 사용하므로, Cilium의 내장 Gateway API 구현체를 활성화하면 **별도 Ingress Controller를 추가 설치하지 않아도** L7 라우팅이 가능합니다. Cilium은 내부적으로 Envoy를 프록시로 사용하여 Gateway/HTTPRoute 리소스를 처리합니다.
 
-→ **Kong 탈락**: 리소스 소비량이 ingress-nginx의 3~4배. API Gateway 기능(인증, Rate Limit)은 Re-Fit에서 Spring Security + ALB WAF로 이미 처리 중으로 기능 중복. Worker 2~3대의 제한된 환경에서 Ingress Controller가 300m/512Mi를 점유하면 BE Pod 1개분의 확장 여유를 잃음
+| 구성 | 컴포넌트 수 | 관리 포인트 |
+|:-----|:-----------|:-----------|
+| Calico + ingress-nginx (기존) | CNI DaemonSet + Ingress Deployment = **2개** | Calico 설정 + NGINX 어노테이션 = **2개 도구** |
+| **Cilium + Gateway API (변경)** | Cilium DaemonSet (CNI + Gateway API 통합) + Envoy Proxy = **1개 도구** | Cilium Helm values + Gateway API 표준 리소스 = **1개 도구** |
 
-**④ 설정 리로드 시 연결 유지 비교**
+→ NetworkPolicy와 트래픽 라우팅을 동일 Cilium 정책 엔진에서 처리하므로, 정책 간 충돌·불일치 위험이 감소합니다.
 
-| Ingress Controller | 리로드 방식 | 기존 WebSocket 연결 유지 |
-|:-------------------|:-----------|:---------------------|
-| **ingress-nginx** | Ingress 변경 시 NGINX worker 리로드 발생 | ⚠️ 리로드 시 기존 연결이 끊어질 수 있음. `worker-shutdown-timeout` 설정으로 완화 가능하나, 빈번한 설정 변경 시 위험 |
-| **Contour** | Envoy xDS API로 동적 설정 업데이트 | ⭐ **리로드 없이 설정 반영**. 기존 연결 100% 유지. Envoy의 근본적 아키텍처 장점 |
-| **Traefik** | 동적 설정 구조로 리로드 불필요 | ✅ 설정 변경 시 기존 연결 유지 |
+**③ 장기 지속성 — EOL 없는 K8s 공식 표준**
 
-→ **Contour가 이 항목에서 가장 우수**. 그러나 Re-Fit 규모(RPS ~500, Ingress 설정 변경 빈도: 배포 시 또는 경로 추가 시로 매우 낮음)에서는 ingress-nginx의 리로드 빈도도 매우 낮아 실질적 영향이 제한적
-
-#### 최종 비교 종합
-
-| Ingress Controller | ① WS 경로별 타임아웃 | ② kubeadm 호환 | ③ 경량 + 단순 | ④ 리로드 연결 유지 | 종합 판정 |
-|:-------------------|:------------------|:-------------|:------------|:----------------|:---------|
-| **ingress-nginx** | ⭐ 가능 | ⭐ 즉시 동작 | ⭐ 최경량 + 표준 API | ⚠️ 리로드 시 위험 (완화 가능) | ⭐ **선정** |
-| **Contour** | ✅ 가능 | ✅ 호환 | ⚠️ 2계층 구조, HTTPProxy CRD | ⭐ 무중단 반영 | 차선 — 운영 복잡도 |
-| **Traefik** | ❌ 글로벌 전용 | ⭐ 즉시 동작 | ✅ 경량 | ✅ 무중단 반영 | 탈락 — 핵심 요구사항 미충족 |
-| **Kong** | ✅ 가능 | ✅ 호환 | ❌ 과잉 리소스 | ✅ | 탈락 — 과잉 스펙 + 리소스 |
-| **AWS ALB Controller** | ❌ ALB 단위 | ❌ EKS 전제 | ⭐ Pod 부하 없음 | — | 탈락 — 환경 부적합 |
-
-### 7.2 ingress-nginx 선정 근거 (상세)
-
-**① WebSocket 타임아웃 경로별 제어 — 채팅 연결 안정성의 핵심**
-
-Re-Fit의 커피챗은 WebSocket으로 동작하며 유휴 시간이 수십 분에 달합니다. ingress-nginx는 Ingress 어노테이션으로 **Ingress 리소스 단위** 타임아웃을 독립 제어합니다. `/ws` 경로용 Ingress에 `proxy-read-timeout: 3600`을 적용하고, `/api` 경로용 Ingress는 기본 60초를 유지하면 — WebSocket 채팅 연결 유지와 일반 API 느린 응답 감지를 동시에 달성합니다.
-
-- **Traefik**: 타임아웃이 EntryPoint(글로벌) 레벨에서만 설정 가능하여, 전체 트래픽에 3600초를 적용하면 일반 API의 느린 응답도 감지하지 못하는 부작용 발생. 이 제약은 커뮤니티에서 2018년부터 feature request(GitHub Issue #3237)로 요청 중이나 2025년 현재까지 미지원
-- **Contour**: HTTPProxy CRD의 `timeoutPolicy`로 경로별 제어가 가능하여 기능적으로는 동등. 다만 HTTPProxy CRD 학습과 Envoy 2계층 구조의 운영 비용이 추가됨
-- **AWS ALB Controller**: ALB `idle_timeout`은 ALB 리소스 단위로만 적용되어 경로별 차등 불가
-
-**② kubeadm 환경 완전 호환 — 추가 설정 없이 즉시 동작**
-
-AWS ALB Controller는 EKS 환경을 전제로 설계되어, kubeadm에서 사용하려면 `kubelet --cloud-provider=aws` 플래그, IAM OIDC 프로바이더 연동, VPC 서브넷 태깅, ServiceAccount → IAM 역할 매핑 등 부가 작업이 필요합니다. IRSA(IAM Roles for Service Accounts) 미지원 시 EC2 인스턴스에 광범위한 IAM 권한을 부여하거나 kube2iam 같은 추가 도구 도입이 불가피합니다. ingress-nginx는 `helm install ingress-nginx ingress-nginx/ingress-nginx` 한 줄로 어떤 K8s 환경에서든 즉시 배포·동작합니다.
-
-**③ 검증된 안정성 + 최소 리소스 — 제한된 Worker 자원에 최적**
-
-ingress-nginx는 ~100m CPU / 128Mi로 Worker 부담이 최소입니다. Worker 2~3대에 모든 워크로드를 수용해야 하는 Re-Fit 환경에서, Kong(~300m/512Mi)을 선택하면 BE Pod 1개분(250m/512Mi)에 해당하는 확장 여유를 잃습니다. 또한 K8s 표준 Ingress API를 그대로 사용하므로 HTTPProxy, IngressRoute 같은 전용 CRD 학습 없이 기존 K8s 지식만으로 운영할 수 있습니다.
-
-**④ Contour 대비 ingress-nginx를 선택한 이유**
-
-기능적으로 Contour는 경로별 타임아웃(HTTPProxy `timeoutPolicy`) + Envoy 동적 리로드(기존 연결 무중단 유지)에서 ingress-nginx보다 우수합니다. 그러나 Re-Fit 환경에서 다음 세 가지 이유로 ingress-nginx를 선정했습니다:
-
-1. **운영 복잡도**: Contour는 Envoy 데이터 플레인 + Contour 컨트롤 플레인의 2계층 구조로, 장애 발생 시 Envoy 레벨과 Contour 레벨 중 어디가 원인인지 분리 진단이 필요. kubeadm을 처음 도입하는 시점에서 Ingress Controller의 아키텍처 복잡도까지 추가하는 것은 운영 리스크
-2. **리소스 합산**: Contour Pod + Envoy Pod 합산 시 ~150m/~200Mi로 ingress-nginx(~100m/~128Mi) 대비 약 50% 더 소비
-3. **커뮤니티 레퍼런스**: CNCF 생태계에서 ingress-nginx의 채택률이 가장 높아(2024 CNCF Survey 기준 Ingress Controller 사용률 1위), 트러블슈팅 문서·Stack Overflow 답변이 압도적으로 많음. 같은 문제를 겪었을 때 해결까지의 시간이 짧음
-
-**⚠️ 리스크 인지: ingress-nginx 커뮤니티 프로젝트 EOL**
-
-커뮤니티 유지보수 ingress-nginx(`kubernetes/ingress-nginx`)는 **2026년 3월 EOL이 예정**되어 있으며, 이후 릴리스·버그 수정·보안 패치가 중단됩니다 (2025.03 CVE-2025-1974 사례처럼 미래 취약점이 방치될 위험). 단, F5/NGINX Inc.가 유지보수하는 상용 NGINX Ingress Controller(`nginxinc/kubernetes-ingress`)는 별도로 지속 지원됩니다.
-
-**대응 전략**: 현재 시점에서는 ingress-nginx로 시작하되, 이후 K8s Gateway API 기반 컨트롤러(Envoy Gateway, Traefik Gateway Provider 등)로의 마이그레이션을 계획합니다. Gateway API는 K8s 공식 차세대 트래픽 관리 표준으로, 경로별 타임아웃·트래픽 분할 등을 네이티브로 지원하며, 주요 Ingress Controller들이 Gateway API 호환을 이미 제공하고 있어 전환 비용이 낮습니다.
+ingress-nginx 커뮤니티 프로젝트(`kubernetes/ingress-nginx`)는 **2026년 3월 EOL**이 예정되어 있어, 현 시점에서 신규 채택하면 곧 보안 패치가 중단됩니다. Gateway API는 K8s SIG-Network 공식 표준으로 EOL 우려가 없으며, 향후 다른 구현체(Envoy Gateway 등)로 전환하더라도 HTTPRoute 매니페스트를 그대로 재사용할 수 있습니다.
 
 **탈락 후보 요약:**
 
 | 후보 | 탈락 사유 |
 |:-----|:---------|
+| **ingress-nginx** | 2026.03 커뮤니티 EOL. 현 시점에서 신규 채택 시 보안 패치 중단 리스크. 경로별 타임아웃은 가능하나 비표준 어노테이션 의존 |
+| **Traefik** | WebSocket 타임아웃이 EntryPoint 글로벌 레벨에서만 설정 가능 (2018년부터 커뮤니티 feature request 중 미지원). 핵심 요구사항 미충족 |
+| **Contour** | 기능적으로 우수(경로별 타임아웃 + Envoy 동적 리로드)하나, HTTPProxy CRD 학습 + Envoy 2계층 운영 복잡도가 추가됨. Cilium Gateway API가 동일 Envoy 기반으로 더 적은 컴포넌트로 동일 기능 제공 |
+| **Kong** | DB-less 모드에서도 ~300m/512Mi 리소스 소비. API Gateway 기능(인증, Rate Limit)이 Spring Security + ALB WAF와 중복 → 기능 과잉 + 리소스 과잉 |
 | **AWS ALB Controller** | kubeadm에서 IAM/VPC/IRSA 연동 부담 과중 + ALB 단위 타임아웃으로 경로별 WebSocket 차등 제어 불가 |
-| **Traefik** | WebSocket 타임아웃이 EntryPoint 글로벌 레벨에서만 설정 가능(2025년 현재 경로별 제어 미지원). `/ws`에 3600초 적용 시 `/api` 경로도 동일 타임아웃이 적용되어 느린 응답 감지 불가 |
-| **Contour** | 기능적으로 우수(경로별 타임아웃 + 동적 리로드)하나, Envoy 2계층 운영 복잡도 + 커뮤니티 레퍼런스 규모가 Re-Fit 팀 상황과 부합하지 않음. 향후 Gateway API 전환 시 Envoy Gateway로의 경로가 열려 있어 차기 후보로 고려 |
-| **Kong** | 경로별 타임아웃 가능하나, DB-less 모드에서도 ~300m/512Mi 리소스 소비. API Gateway 기능(인증, Rate Limit)이 Spring Security + ALB WAF와 중복 → 기능 과잉 + 리소스 과잉 |
 
-### 7.3 구성
+### 7.4 구성
 
-- **ingress-nginx (NodePort 30080)** + **AWS ALB** 연동
+- **Cilium Gateway API** (Envoy 프록시, NodePort 30080) + **AWS ALB** 연동
 - TLS 종료: AWS ALB + ACM에서 처리, 클러스터 내부는 HTTP 통신
+- Gateway 리소스: `refit-gateway` (GatewayClass: `cilium`)
 
-### 7.4 트래픽 흐름
+### 7.5 트래픽 흐름
 
-- 사용자(HTTPS) → CloudFront + WAF → AWS ALB(ACM TLS 종료) → NodePort 30080 → ingress-nginx → BE/AI Service
+- 사용자(HTTPS) → CloudFront + WAF → AWS ALB(ACM TLS 종료) → NodePort 30080 → Cilium Envoy Proxy → BE/AI Service
 
-### 7.5 WebSocket 설정
+### 7.6 WebSocket 설정
 
-- `proxy-read-timeout: 3600` (기본 60초 → 1시간): 유휴 채팅 연결 유지
-- `proxy-send-timeout: 3600`: 서버→클라이언트 방향 타임아웃도 동일하게 설정하여 양방향 유휴 연결 보호
-- `upstream-hash-by: "$http_x_forwarded_for"`: 동일 사용자 → 같은 BE Pod 라우팅 (세션 재연결 오버헤드 감소). **`$remote_addr`이 아닌 `$http_x_forwarded_for`를 사용하는 이유**: ALB 뒤에서는 모든 요청의 `$remote_addr`이 ALB IP로 고정되어 해시 분산이 불가능. `X-Forwarded-For` 헤더에 담긴 실제 클라이언트 IP를 기준으로 해시해야 사용자별 분산 동작
-- ALB `idle_timeout`: 3,600초 이상 필수 (ALB가 먼저 끊으면 ingress 설정 무관하게 WebSocket 종료)
+- `HTTPRoute(refit-ws)`: `/ws` 경로에 `timeouts.request: 3600s` 적용 → 유휴 채팅 연결 최대 1시간 유지
+- `HTTPRoute(refit-api)`: `/api` 경로는 기본 `timeouts.request: 60s` → 버려진 연결의 빠른 정리 + 자원 효율성 확보
+- ALB `idle_timeout`: 3,600초 이상 필수 (ALB가 먼저 끊으면 Gateway API 설정 무관하게 WebSocket 종료)
+- Envoy 기반이므로 **설정 변경 시 xDS 동적 업데이트** → 기존 WebSocket 연결을 끊지 않고 새 라우팅 규칙 반영 (ingress-nginx의 NGINX worker 리로드 문제 해소)
+
+### 7.7 인지해야 할 한계
+
+| 한계 | 심각도 | 완화 방안 |
+|:-----|:------|:---------|
+| Cilium Gateway API 커뮤니티 레퍼런스가 ingress-nginx 대비 적음 | 중간 | Cilium 공식 문서 + Cilium Slack 커뮤니티 활용. Gateway API 자체는 K8s 공식 표준이므로 구현체 무관 자료 활용 가능 |
+| CNI + Ingress를 하나의 도구(Cilium)에 의존 | 중간 | CNI 장애 자체가 클러스터 전체 네트워크 장애이므로, 분리해도 실질적 차이 없음. Gateway API 표준 사용으로 구현체 교체 시 매니페스트 재사용 가능 |
 
 ---
 
