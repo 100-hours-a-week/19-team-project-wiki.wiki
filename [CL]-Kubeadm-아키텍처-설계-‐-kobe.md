@@ -111,7 +111,7 @@ graph TD
     User -->|API & WS Requests| ALB
     ALB --> Ingress
     Ingress -->|/api, /ws| BE
-    Ingress -->|/predict| AI
+    Ingress -->|/api/ai| AI
 
     %% 서비스 논리 처리
     BE <-->|Pub/Sub, Chat Session| Redis
