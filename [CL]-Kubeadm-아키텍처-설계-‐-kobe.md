@@ -349,12 +349,12 @@ flowchart LR
         kubectl["kubectl (운영자)"]
     end
 
-    NLB["🔀 Internal NLB\nTCP :6443"]
+    NLB["🔀 Internal NLB<br/>TCP :6443"]
 
     subgraph HA_CP ["Control Plane HA (3대)"]
-        CP1["CP-1\nAZ-a\nAPI Server + etcd"]
-        CP2["CP-2\nAZ-c\nAPI Server + etcd"]
-        CP3["CP-3\nAZ-b\nAPI Server + etcd"]
+        CP1["CP-1<br/>AZ-a<br/>API Server + etcd"]
+        CP2["CP-2<br/>AZ-c<br/>API Server + etcd"]
+        CP3["CP-3<br/>AZ-b<br/>API Server + etcd"]
     end
 
     kubelet --> NLB
@@ -364,7 +364,7 @@ flowchart LR
     NLB --> CP2
     NLB --> CP3
 
-    CP1 <-.->|"Raft 합의\n(etcd 동기화)"| CP2
+    CP1 <-.->|"Raft 합의<br/>(etcd 동기화)"| CP2
     CP2 <-.->|"Raft 합의"| CP3
     CP3 <-.->|"Raft 합의"| CP1
 ```
