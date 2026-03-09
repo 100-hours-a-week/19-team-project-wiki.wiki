@@ -453,7 +453,7 @@ Flannel을 제외한 후보들은 모두 NetworkPolicy를 지원합니다. 그�
 
 K8s에서 Service는 가상 IP(ClusterIP)를 제공합니다. BE Pod가 `refit-redis-svc:6379`로 접속을 시도하면, 이 요청은 실제로 Redis Pod의 IP로 변환되어야 합니다. 이 변환이 없으면 Service 자체가 동작하지 않습니다.
 
-이 변환을 담당하는 것이 `kube-proxy`입니다. kube-proxy는 모든 Worker Node에서 DaemonSet으로 실행되며, API Server를 Watch해 Service와 Endpoints 변화를 감지합니다. 변화가 생길 때마다 해당 노드의 iptables NAT 체인을 갱신합니다.
+이 변환을 담당하는 것이 `kube-proxy`입니다. kube-proxy는 모든 Worker Node에서 DaemonSet으로 실행되며, API Server를 관측해 Service와 Endpoints 변화를 감지합니다. 변화가 생길 때마다 해당 노드의 iptables NAT 체인을 갱신합니다.
 
 ```
 BE Pod가 refit-redis-svc:6379로 패킷 전송
