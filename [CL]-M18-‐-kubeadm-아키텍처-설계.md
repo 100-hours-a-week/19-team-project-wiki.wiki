@@ -11,6 +11,12 @@
 - [2. 클러스터 구성 개요](#2-클러스터-구성-개요)
 - [3. 노드 구성 및 사이징](#3-노드-구성-및-사이징)
 - [4. CNI 선정: Cilium (VXLAN 모드)](#4-cni-선정-cilium-vxlan-모드)
+  - [4.1 CNI가 해결해야 하는 문제](#41-cni가-해결해야-하는-문제)
+  - [4.2 후보 비교](#42-후보-비교)
+  - [4.3 Cilium을 선택한 이유](#43-cilium을-선택한-이유)
+  - [4.4 VXLAN 모드 선택](#44-vxlan-모드-선택)
+  - [4.5 NetworkPolicy 설계](#45-networkpolicy-설계)
+  - [4.6 네트워크 CIDR](#46-네트워크-cidr)
 - [5. Ingress 설계: Gateway API (Cilium 구현체)](#5-ingress-설계-gateway-api-cilium-구현체)
   - [5.1 Ingress가 해결해야 하는 문제](#51-ingress가-해결해야-하는-문제)
   - [5.2 Gateway API와 기존 Ingress API 비교](#52-gateway-api와-기존-ingress-api-비교)
@@ -439,19 +445,70 @@ Re-Fit 클러스터의 특성을 먼저 정리합니다.
 
 ### 4.3 Cilium을 선택한 이유
 
-#### ① eBPF 기반 접근 제어: iptables와 구조적으로 다른 이유
+#### ① eBPF: kube-proxy의 역할, 한계, 그리고 대체로 얻는 것
 
-Flannel을 제외한 나머지 CNI 후보들은 모두 NetworkPolicy를 지원합니다. 그렇다면 왜 Calico가 아닌 Cilium인가? 핵심은 <strong>NetworkPolicy를 어떻게 구현하는가</strong>입니다.
+Flannel을 제외한 후보들은 모두 NetworkPolicy를 지원합니다. 그렇다면 왜 Calico가 아닌 Cilium인가. 핵심은 <strong>NetworkPolicy와 Service 라우팅을 어떻게 구현하는가</strong>입니다.
 
-Calico의 NetworkPolicy는 iptables(또는 eBPF 선택 가능이나 기본은 iptables) 기반입니다. iptables는 커널이 패킷을 처리할 때마다 규칙 테이블을 순차 탐색하는 구조입니다. Pod가 20개이고 각 Pod에 수 개의 정책이 붙으면 체인 규칙이 수백 줄에 달합니다. 이 상태에서 `iptables -L`로 디버깅하면 출력 자체가 수천 줄이 됩니다. "BE → Redis 연결이 왜 차단됐는가"를 iptables 규칙 안에서 찾는 일은 시간이 많이 걸립니다.
+**kube-proxy가 하는 일**
 
-Cilium은 <strong>eBPF(extended Berkeley Packet Filter)</strong>를 사용합니다. eBPF 프로그램은 커널이 패킷을 소켓 레이어에서 처음 처리하는 시점에 실행되어, iptables 체인을 거치지 않고 직접 허용/차단을 결정합니다. 결과적으로:
+K8s에서 Service는 가상 IP(ClusterIP)를 제공합니다. BE Pod가 `refit-redis-svc:6379`로 접속을 시도하면, 이 요청은 실제로 Redis Pod의 IP로 변환되어야 합니다. 이 변환이 없으면 Service 자체가 동작하지 않습니다.
 
-- 규칙이 증가해도 iptables처럼 순차 탐색 비용이 쌓이지 않습니다.
-- iptables 규칙이 없으므로 `iptables -L` 디버깅 자체가 필요 없습니다.
-- 네트워크 정책 적용 경로가 단순해 정책 일관성 문제가 생기지 않습니다.
+이 변환을 담당하는 것이 `kube-proxy`입니다. kube-proxy는 모든 Worker Node에서 DaemonSet으로 실행되며, API Server를 Watch해 Service와 Endpoints 변화를 감지합니다. 변화가 생길 때마다 해당 노드의 iptables NAT 체인을 갱신합니다.
 
-소규모 클러스터(Pod 20개)에서 eBPF의 성능 이점보다 중요한 것은 <strong>운영 복잡도</strong>입니다. iptables 규칙을 몰라도 `hubble observe`로 트래픽을 볼 수 있다는 점이 현실적인 운영 이점입니다.
+```
+BE Pod가 refit-redis-svc:6379로 패킷 전송
+  → iptables PREROUTING NAT 규칙에 의해 Redis Pod IP:6379로 DNAT
+  → Redis Pod 도달
+```
+
+CNI의 NetworkPolicy도 같은 계층에서 작동합니다. Calico는 허용/차단 규칙을 iptables FILTER 체인에 등록합니다. 결과적으로 패킷 하나의 처리 경로는 다음과 같습니다.
+
+```
+패킷 → NIC → iptables PREROUTING(NAT, kube-proxy) → iptables FORWARD(FILTER, Calico) → 목적지 Pod
+```
+
+**iptables 방식의 구조적 문제**
+
+iptables는 규칙을 <strong>순차 탐색</strong>합니다. 규칙이 N개면 최악의 경우 N번 비교합니다. Pod 20개, Service 10개, NetworkPolicy 5개만 돼도 체인 규칙이 수백 줄입니다.
+
+더 큰 문제는 <strong>갱신 방식</strong>입니다. kube-proxy는 Service나 Endpoints가 변경될 때마다 해당 노드의 iptables 전체를 재작성합니다(`iptables-restore`). 규칙 100개짜리 iptables를 갱신하려면 100개를 전부 다시 씁니다. Pod가 스케일 아웃되거나 롤링 업데이트가 진행되는 순간마다 이 비용이 발생합니다.
+
+디버깅도 어렵습니다. "BE → Redis 연결이 왜 안 되나"를 추적하려면 `iptables -L -t nat`, `iptables -L FORWARD`, `conntrack -L`을 순서대로 확인해야 합니다. 출력이 수천 줄이면 원인을 찾는 데 시간이 걸립니다.
+
+**Cilium + eBPF가 다른 이유**
+
+eBPF(extended Berkeley Packet Filter)는 커널에 안전하게 실행되는 소형 프로그램을 로드하는 메커니즘입니다. Cilium은 eBPF 프로그램을 네트워크 스택의 훅 포인트에 부착해, iptables 체인을 거치지 않고 패킷을 직접 처리합니다.
+
+```
+패킷 → NIC → eBPF XDP/TC 훅
+                  ↓
+          [eBPF 해시 맵에서 Service → Pod IP 조회 (O(1))]
+          [eBPF 해시 맵에서 NetworkPolicy 허용 여부 확인 (O(1))]
+                  ↓
+              목적지 Pod (허용 시) / DROP (차단 시)
+```
+
+iptables 체인을 전혀 거치지 않습니다. Service 변환과 NetworkPolicy 판단이 동일한 eBPF 훅에서 <strong>한 번에</strong> 처리됩니다.
+
+규칙 조회도 다릅니다. Cilium은 규칙을 eBPF 해시 맵에 저장합니다. 해시 맵은 키로 직접 조회하므로 규칙이 늘어도 O(1)입니다. Pod가 100개든 1,000개든 조회 비용이 동일합니다.
+
+갱신 방식도 다릅니다. Service나 Endpoints가 변경되면 해당 엔트리만 해시 맵에서 교체합니다. 전체 규칙을 재작성하지 않으므로 롤링 업데이트 중 iptables 갱신 비용이 없습니다.
+
+**Cilium의 kube-proxy 완전 대체 (`kubeProxyReplacement: true`)**
+
+Cilium은 `kubeProxyReplacement: true` 설정 시 kube-proxy 없이 클러스터를 운영할 수 있습니다. kube-proxy가 하던 Service ClusterIP 변환을 eBPF가 전부 담당합니다.
+
+| 항목 | kube-proxy + iptables | Cilium eBPF (`kubeProxyReplacement: true`) |
+|:-----|:---------------------|:------------------------------------------|
+| Service ClusterIP 변환 | kube-proxy가 iptables NAT 체인 관리 | eBPF 해시 맵에서 직접 변환. kube-proxy 프로세스 불필요 |
+| NetworkPolicy 적용 | CNI가 iptables FILTER 체인 관리 | eBPF TC/XDP 훅에서 직접 처리 |
+| 패킷 처리 경로 | NIC → iptables NAT → iptables FILTER → Pod | NIC → eBPF (변환 + 정책 동시) → Pod |
+| 규칙 조회 방식 | 순차 탐색 O(N) | 해시 맵 O(1) |
+| 규칙 갱신 방식 | 전체 iptables 재작성 | 해당 엔트리만 교체 |
+| 노드당 추가 프로세스 | kube-proxy DaemonSet (노드당 1개) | 없음 (Cilium agent가 통합 처리) |
+| 디버깅 | `iptables -L` (수천 줄 수동 분석) | `hubble observe` (실시간 트래픽 흐름) |
+
+Re-Fit 규모(Pod ~20개)에서 iptables 순차 탐색 비용은 무시할 수 있습니다. <strong>성능이 아니라 운영 복잡도가 선택 이유입니다.</strong> iptables 규칙을 이해하지 못해도 `hubble observe`로 트래픽 흐름을 바로 볼 수 있고, kube-proxy라는 별도 컴포넌트를 관리하지 않아도 됩니다.
 
 #### ② 접근 제어: NetworkPolicy 미적용 시 Re-Fit에서 발생하는 문제
 
@@ -506,17 +563,32 @@ Cilium은 2024년 CNCF Graduated 프로젝트입니다. 장기 지속성과 거�
 
 ### 4.4 VXLAN 모드 선택
 
-Cilium은 여러 네트워킹 모드를 지원합니다.
+#### 후보 비교
 
 | 모드 | 동작 방식 | 장점 | 단점 |
 |:-----|:---------|:-----|:-----|
-| <strong>VXLAN (오버레이)</strong> | Pod 패킷을 VXLAN/Geneve 헤더로 캡슐화하여 노드 간 전송 | <strong>AWS VPC 라우팅 테이블 수정 불필요</strong>. 어떤 환경에서든 즉시 동작 | 캡슐화 오버헤드로 ~5~10% 레이턴시 추가 |
-| Native Routing | 호스트 라우팅 테이블 직접 사용 | 캡슐화 없어 네이티브 성능 | AWS VPC에서 각 노드의 Pod CIDR을 VPC 라우팅 테이블에 등록 필요 |
-| AWS ENI | AWS ENI를 직접 Pod에 할당 | VPC 네이티브 IP, 최고 성능 | EKS 전제. kubeadm 환경 사용 불가 |
+| <strong>VXLAN (오버레이)</strong> | Pod 패킷을 VXLAN 헤더로 캡슐화하여 노드 간 UDP 전송 | VPC 라우팅 테이블 변경 불필요. 어떤 환경에서든 즉시 동작 | 캡슐화 오버헤드로 ~5~10% 레이턴시 추가 |
+| BGP | BGP 프로토콜로 Pod CIDR을 노드 간 광고 | 캡슐화 없어 네이티브 성능. 대규모 클러스터에서 효율적 | AWS VPC는 BGP 피어링을 기본 지원하지 않음. Transit Gateway 또는 별도 구성 필요 |
+| Native Routing (정적) | 호스트 라우팅 테이블 직접 사용 | 캡슐화 없는 최단 경로 | 노드 추가/제거 시마다 VPC 라우팅 테이블 수동 갱신 필요 |
+| AWS ENI | AWS ENI를 직접 Pod에 할당 | VPC 네이티브 IP, 최고 성능 | EKS 전제 설계. kubeadm 환경 사용 불가 |
 
-kubeadm + AWS VPC 환경에서 VPC 라우팅 테이블을 노드가 추가/제거될 때마다 수동으로 관리하는 것은 현실적이지 않습니다. Native Routing을 선택하면 Worker Node가 스케일 아웃될 때마다 해당 노드의 Pod CIDR을 VPC 라우팅 테이블에 수동 등록해야 합니다. 이 운영 부담을 구조적으로 없애기 위해 <strong>VXLAN 오버레이 모드</strong>를 선택했습니다.
+#### VXLAN 선택 이유
 
-VXLAN의 캡슐화 오버헤드는 ~5~10% 레이턴시 추가가 발생합니다. 그러나 Re-Fit의 내부 트래픽(BE↔Redis, BE↔Kafka)은 동일 노드 또는 인접 노드 간 통신입니다. 노드 간 RTT ~0.5ms 추가 수준으로, 채팅 세션이나 Kafka 큐 처리에 실질적 영향이 없습니다.
+Re-Fit은 kubeadm + AWS VPC 환경입니다. 이 환경에서 BGP/Native Routing은 다음 문제가 있습니다.
+
+- <strong>BGP</strong>: AWS VPC는 내부에서 BGP 피어링을 기본 지원하지 않습니다. Transit Gateway 없이는 구성 자체가 불가능하거나 매우 복잡합니다.
+- <strong>Native Routing</strong>: 노드가 추가/제거될 때마다 해당 노드의 Pod CIDR을 VPC 라우팅 테이블에 수동 등록해야 합니다. Worker 스케일 아웃마다 이 작업이 반복됩니다.
+
+VXLAN은 이 운영 부담을 구조적으로 없앱니다. Pod 패킷을 UDP로 캡슐화해 기존 VPC 네트워크 위에서 전송하므로 VPC 라우팅 테이블 변경이 전혀 필요 없습니다.
+
+<strong>성능 트레이드오프는 Re-Fit 규모에서 수용 가능합니다.</strong> VXLAN 캡슐화 오버헤드는 ~5~10% 레이턴시 추가(노드 간 RTT ~0.5ms 수준)입니다. Re-Fit의 내부 트래픽(BE↔Redis, BE↔Kafka)은 동일 노드 또는 인접 노드 간 통신이므로 실질적 영향이 없습니다.
+
+| | VXLAN | BGP | Native Routing |
+|:--|:-----|:----|:--------------|
+| VPC 라우팅 테이블 조작 | 불필요 | Transit GW 필요 | 노드마다 수동 갱신 |
+| 성능 | ~5~10% 오버헤드 | 네이티브 | 네이티브 |
+| kubeadm 환경 적합성 | 즉시 동작 | 구성 복잡 | 수동 관리 부담 |
+| Re-Fit 규모(Pod ~20개) | <strong>성능 차이 무의미. 운영 부담 없음</strong> | 과잉 구성 | 운영 부담 |
 
 유일한 요구사항은 <strong>커널 5.10 이상</strong>인데, Re-Fit이 사용하는 Amazon Linux 2의 기본 커널이 5.10이므로 추가 조치 없이 충족됩니다.
 
