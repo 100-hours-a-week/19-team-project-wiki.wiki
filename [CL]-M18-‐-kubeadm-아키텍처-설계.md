@@ -244,7 +244,7 @@ graph TD
     User -->|API / WS| ALB
     ALB --> GW
     GW -->|/api, /ws| BE
-    GW -->|/predict| AI
+    GW -->|/api/ai| AI
     BE <--> Redis
     BE <--> Kafka
     AI <--> Kafka
