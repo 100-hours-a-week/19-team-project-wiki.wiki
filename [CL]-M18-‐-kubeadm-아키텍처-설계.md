@@ -28,6 +28,19 @@
   - [8.4 Gateway API + Cilium 구현체 선정 근거](#84-gateway-api--cilium-구현체-선정-근거)
   - [8.5 구성 및 트래픽 흐름](#85-구성-및-트래픽-흐름)
 - [9. 네임스페이스 및 자원 격리 정책](#9-네임스페이스-및-자원-격리-정책)
+- [10. 인증서 관리 (Certificate Authority)](#10-인증서-관리-certificate-authority)
+  - [10.1 Re-Fit 클러스터의 인증서 범위](#101-re-fit-클러스터의-인증서-범위)
+  - [10.2 클러스터 내부 인증서 갱신 전략](#102-클러스터-내부-인증서-갱신-전략)
+  - [10.3 인증서 구조 요약](#103-인증서-구조-요약)
+- [11. CD 전략: ArgoCD GitOps 전환](#11-cd-전략-argocd-gitops-전환)
+  - [11.1 현재 CI/CD 구성 현황](#111-현재-cicd-구성-현황)
+  - [11.2 K8s 전환 후 CI/CD 파이프라인 설계](#112-k8s-전환-후-cicd-파이프라인-설계)
+  - [11.3 매니페스트 저장소 구조](#113-매니페스트-저장소-구조)
+  - [11.4 전환 후 파이프라인 흐름](#114-전환-후-파이프라인-흐름)
+  - [11.5 GitHub Actions 워크플로우 변경 사항](#115-github-actions-워크플로우-변경-사항)
+  - [11.6 ArgoCD 설정](#116-argocd-설정)
+  - [11.7 롤백 전략](#117-롤백-전략)
+  - [11.8 현재 → K8s 전환 마이그레이션 순서](#118-현재--k8s-전환-마이그레이션-순서)
 
 
 # Part 1. 도입 배경 및 필요성
@@ -435,6 +448,58 @@ t3.large (2 vCPU / 8Gi) 기준 Pod에 할당 가능한 Allocatable: <strong>~ 1,
 
 비시즌 Worker 2대 운영, 채용 시즌 진입 전 또는 실부하 테스트 기점에서 3대로 확장하는 탄력적 운영입니다.
 
+**Worker 2대가 최소 마지노선인 이유 — 단순히 비용 때문이 아닙니다**
+
+Worker 1대 구성은 다음 이유로 배제합니다:
+- AntiAffinity 적용 불가 — BE Pod가 모두 동일 노드에 올라가 노드 장애 = 서비스 전체 장애
+- Pod 수 합산 ~ 12개 + HPA 확장 ~ 8개 = 최대 ~ 20개 Pod를 단일 노드 자원으로 수용 불가
+- PodDisruptionBudget 설정 효과 없음 — 드레인 시 대체 노드가 없어 minAvailable 보장 불가
+
+Worker 2대는 다음을 보장합니다:
+- BE Pod를 각 노드에 1개씩 분산 → 노드 1대 장애 시 채팅 수용량 50% 유지
+- 총 Allocatable ~ 3.1 core / ~ 13.7Gi → 비시즌 상시 워크로드(~ 2.3 core / ~ 4.2Gi) 수용 가능
+
+**2대의 한계와 3대 전환 기준**
+
+| 상황 | 2대 | 3대 |
+|:-----|:----|:----|
+| 비시즌 정상 운영 | 충분 (CPU 여유 ~ 35%) | 과잉 |
+| 채용 시즌 HPA 피크 | CPU 여유 거의 없음 (~ 5% 미만) | **CPU 여유 ~ 31%** |
+| 노드 1대 유지보수 (drain) | 나머지 1대에 모든 Pod 집중 → 불안정 | 나머지 2대로 분산 → 안정 |
+| ArgoCD Sync 부하 + BE HPA 동시 | 자원 경합 발생 가능 | 여유 있음 |
+
+**3대로 전환하는 구체적 트리거:**
+1. `kubectl top nodes`에서 2대 중 1대의 CPU 사용률이 70% 초과 지속 (HPA 이전에 노드 자체가 포화)
+2. 채용 시즌 시작 2주 전 — 예측 가능한 트래픽 급증 전 선제적 확장
+3. Worker 노드 커널 업그레이드 등 계획된 draining 시 임시 확장 후 복귀
+
+**향후 스케일링 계획**
+
+현재 Worker 확장은 수동으로 EC2 인스턴스를 추가하고 `kubeadm join`을 실행하는 방식입니다.
+이 과정은 운영자가 직접 개입해야 하므로 피크 대응 속도에 한계가 있습니다.
+
+향후 다음 두 가지 방향을 검토합니다:
+
+**① Cluster Autoscaler (CA) 도입 (단기)**
+
+AWS ASG와 연동하여 Pod Pending 상태를 감지하면 자동으로 EC2 인스턴스를 추가하고 kubeadm join을 수행합니다.
+현재 kubeadm 환경에서도 CA는 동작하며, 필요한 구성 요소:
+- ASG에 kubeadm join 스크립트를 포함한 Launch Template 설정
+- CA DaemonSet 배포 + AWS IAM 권한 (ASG DescribeAutoScalingGroups, SetDesiredCapacity)
+- CA의 `--node-group-auto-discovery` 태그 설정
+
+**② 인스턴스 타입 조합 최적화 (중장기)**
+
+비시즌에 t3.large 2대를 유지하는 대신, t3.medium 2대 + t3.large Spot 인스턴스 1대 조합으로
+비용을 절감하면서 피크 대응 용량을 유지하는 구조를 검토합니다.
+Spot 인스턴스 중단 시에도 CA가 On-Demand로 자동 대체하도록 설정합니다.
+
+| 단계 | 시점 | 구성 |
+|:-----|:-----|:-----|
+| 현재 | 클러스터 초기 구축 | Worker 2대 수동 운영, 피크 전 수동 3대 확장 |
+| 단기 | 안정화 후 | CA 도입 + ASG 자동 확장 (2 ~ 3대 범위) |
+| 중장기 | 트래픽 데이터 축적 후 | Spot 인스턴스 혼합 + CA 전략 최적화 |
+
 
 <strong>왜 t3.medium이 아닌 t3.large인가</strong>
 
@@ -550,88 +615,45 @@ K8s 자체는 "모든 Pod가 서로 통신할 수 있어야 한다"는 규칙만
 
 ### 7.3 Cilium을 선택한 이유
 
-#### ① eBPF: kube-proxy의 역할, 한계, 그리고 대체로 얻는 것
+#### ① eBPF: Re-Fit 구조에서의 적합성과 선택 근거
 
-Flannel을 제외한 후보들은 모두 NetworkPolicy를 지원합니다.
-핵심은 <strong>NetworkPolicy와 Service 라우팅을 어떻게 구현하는가</strong>입니다.
+**현재 구조에서 eBPF 사용 가능 여부**
 
+Cilium의 eBPF는 Linux 커널 5.10 이상에서 동작합니다.
+Re-Fit이 사용하는 Amazon Linux 2023의 기본 커널은 6.1이므로 추가 조치 없이 충족합니다.
 
-<strong>kube-proxy가 하는 일</strong>
+eBPF는 **클러스터 내부 Pod 간 트래픽**을 커널 레벨에서 처리합니다.
+외부에서 들어오는 트래픽(ALB → 노드)은 기존 VPC/EC2 네트워크 스택을 그대로 타며, eBPF 처리 범위 밖입니다.
+즉 ALB와의 연동에서 eBPF로 인한 추가 공수나 호환성 문제는 없습니다.
 
-K8s에서 Service는 가상 IP(ClusterIP)를 제공합니다.  
-BE Pod가 `refit-redis-svc:6379`로 접속을 시도하면, 이 요청은 실제 Redis Pod의 IP로 변환되어야 합니다.  
-이 변환을 담당하는 것이 `kube-proxy`입니다.  
-
-kube-proxy는 모든 Worker Node에서 DaemonSet으로 실행되며,  
-API Server를 Watch해 Service와 Endpoints 변화를 감지합니다.  
-변화가 생길 때마다 해당 노드의 iptables NAT 체인을 갱신합니다.
+**eBPF가 처리하는 범위**
 
 ```
-BE Pod가 refit-redis-svc:6379로 패킷 전송
-  → iptables PREROUTING NAT 규칙에 의해 Redis Pod IP:6379로 DNAT
-  → Redis Pod 도달
+[사용자] → ALB → NodePort → [eBPF 처리 시작] → Service → Pod
+                                                        ↕
+                                               Pod ↔ Pod (내부 통신)
 ```
 
-CNI의 NetworkPolicy도 같은 계층에서 작동합니다.
-Calico는 허용/차단 규칙을 iptables FILTER 체인에 등록합니다.
+ALB가 NodePort로 패킷을 전달하는 시점부터 Cilium eBPF가 Service 라우팅과 NetworkPolicy를 처리합니다.
+ALB 자체 설정(리스너, 타겟 그룹, idle_timeout)은 AWS 레이어에서 독립적으로 동작하며 Cilium과 무관합니다.
 
-```
-패킷 → NIC → iptables PREROUTING(NAT, kube-proxy) → iptables FORWARD(FILTER, Calico) → 목적지 Pod
-```
+**Re-Fit에서 iptables 대신 eBPF를 선택한 이유**
 
+Re-Fit 규모(Pod ~20개, Service ~10개)에서 iptables 자체의 성능 문제는 없습니다.
+선택 근거는 운영 두 가지입니다.
 
-<strong>iptables 방식의 구조적 문제</strong>
+**갱신 방식**: kube-proxy는 Endpoints 변경 시마다 노드 전체 iptables를 재작성합니다.
+HPA로 BE Pod를 2→5개 확장하면 Endpoints 변경 3회 = iptables 전체 재작성 3회.
+Cilium은 변경된 엔트리만 교체하므로 이 부하가 없습니다.
 
-iptables는 규칙을 <strong>순차 탐색</strong>합니다. 규칙이 N개면 최악의 경우 N번 비교합니다.
+**장애 진단**: NetworkPolicy 오설정으로 연결이 차단됐을 때
+iptables 환경에서는 수백 줄의 체인을 수동 탐색해야 하지만,
+Cilium은 `hubble observe --from-pod refit-be --verdict DROPPED`로 즉시 원인을 확인할 수 있습니다.
 
-더 큰 문제는 <strong>갱신 방식</strong>입니다.  
-kube-proxy는 Service나 Endpoints가 변경될 때마다 해당 노드의 iptables 전체를 재작성(`iptables-restore`)합니다.  
-Pod 스케일 아웃이나 롤링 업데이트가 진행되는 순간마다 이 비용이 발생합니다.
+트레이드오프로 Cilium agent 자체가 노드당 ~250m CPU / 256Mi를 점유합니다(Calico 대비 +100m/+128Mi).
+그러나 Cilium이 Gateway API 구현체까지 통합하므로 별도 Ingress Controller Pod를 제거할 수 있어 순 증가분은 미미합니다.
 
-디버깅도 어렵습니다.  
-"BE → Redis 연결 왜 안 되나"를 추적하려면 `iptables -L -t nat`, `iptables -L FORWARD`, `conntrack -L`을 순서대로 확인해야 하고,  
-출력이 수천 줄이면 원인 파악에 시간이 걸립니다.
-
-
-<strong>Cilium + eBPF가 다른 이유</strong>
-
-eBPF(extended Berkeley Packet Filter)는 커널에 안전하게 실행되는 소형 프로그램을 로드하는 메커니즘입니다.  
-Cilium은 eBPF 프로그램을 네트워크 스택의 훅 포인트에 부착해 iptables 체인을 거치지 않고 패킷을 직접 처리합니다.
-
-```
-패킷 → NIC → eBPF XDP/TC 훅
-                  ↓
-          [eBPF 해시 맵에서 Service → Pod IP 조회 (O(1))]
-          [eBPF 해시 맵에서 NetworkPolicy 허용 여부 확인 (O(1))]
-                  ↓
-              목적지 Pod (허용 시) / DROP (차단 시)
-```
-
-iptables 체인을 전혀 거치지 않으며, Service 변환과 NetworkPolicy 판단이 동일한 eBPF 훅에서 <strong>한 번에</strong> 처리됩니다.
-
-- 규칙을 eBPF 해시 맵에 저장하므로 Pod가 100개든 1,000개든 O(1) 조회 비용이 동일합니다.
-- Service나 Endpoints가 변경되면 해당 엔트리만 교체하므로 전체 규칙 재작성이 없습니다.
-
-
-<strong>Cilium의 kube-proxy 완전 대체 (`kubeProxyReplacement: true`)</strong>
-
-Cilium은 `kubeProxyReplacement: true` 설정 시 kube-proxy 없이 클러스터를 운영할 수 있습니다.
-kube-proxy가 하던 Service ClusterIP 변환을 eBPF가 전부 담당합니다.
-
-| 항목 | kube-proxy + iptables | Cilium eBPF |
-|:-----|:---------------------|:-----------|
-| Service ClusterIP 변환 | kube-proxy가 iptables NAT 체인 관리 | eBPF 해시 맵에서 직접 변환. kube-proxy 프로세스 불필요 |
-| NetworkPolicy 적용 | CNI가 iptables FILTER 체인 관리 | eBPF TC/XDP 훅에서 직접 처리 |
-| 패킷 처리 경로 | NIC → iptables NAT → iptables FILTER → Pod | NIC → eBPF (변환 + 정책 동시) → Pod |
-| 규칙 조회 방식 | 순차 탐색 O(N) | 해시 맵 O(1) |
-| 규칙 갱신 방식 | 전체 iptables 재작성 | 해당 엔트리만 교체 |
-| 노드당 추가 프로세스 | kube-proxy DaemonSet (노드당 1개) | 없음 (Cilium agent가 통합 처리) |
-| 디버깅 | `iptables -L` (수천 줄 수동 분석) | `hubble observe` (실시간 트래픽 흐름) |
-
-Re-Fit 규모(Pod ~ 20개)에서 iptables 순차 탐색 비용은 무시할 수 있습니다.
-<strong>성능이 아니라 운영 복잡도가 선택 이유입니다.</strong>
-iptables 규칙을 이해하지 못해도 `hubble observe`로 트래픽 흐름을 바로 볼 수 있고,
-kube-proxy라는 별도 컴포넌트를 관리하지 않아도 됩니다.
+`kubeProxyReplacement: true`로 kube-proxy를 제거하고 Cilium이 Service ClusterIP 변환을 단독 처리합니다.
 
 
 #### ② 접근 제어: NetworkPolicy 미적용 시 Re-Fit에서 발생하는 문제
@@ -705,6 +727,33 @@ Weave Net의 2024년 프로젝트 아카이브 사례처럼, CNI를 교체하면
 
 ### 7.4 VXLAN 모드 선택
 
+#### ENI 직접 할당 불가 문제와 해결 방안
+
+EKS 환경에서는 AWS VPC CNI가 EC2 인스턴스의 ENI(Elastic Network Interface)를 Pod에 직접 할당합니다.
+이렇게 하면 Pod가 VPC 네이티브 IP를 갖게 되어 캡슐화 오버헤드 없이 VPC와 직접 통신할 수 있습니다.
+
+**Re-Fit은 kubeadm 자체 구축 환경으로, 이 방식을 사용할 수 없습니다.**
+
+그 이유는 구조적입니다:
+- AWS VPC CNI는 `aws-node` DaemonSet이 EC2 메타데이터 API와 IAM Role을 통해 ENI를 동적으로 생성·부착합니다.
+- 이 과정은 **EKS의 IRSA(IAM Roles for Service Accounts)와 EC2 인스턴스 프로파일**이 전제입니다.
+- kubeadm 환경에서는 `aws-node`가 요구하는 EC2 인스턴스에 적절한 IAM 권한을 수동으로 설정해야 하고, ENI 수 제한(t3.large 기준 인스턴스당 최대 3개 ENI × Pod당 1 IP = 최대 9 Pod)도 직접 관리해야 합니다.
+- CNI 오류 발생 시 AWS 내부 ENI 상태와 K8s 상태를 동시에 디버깅해야 하는 운영 복잡도가 급증합니다.
+
+**따라서 kubeadm 환경에서 ENI 직접 할당 방식은 운영 비용 대비 이점이 없습니다.**
+이를 해결하는 현실적인 접근은 **오버레이 네트워크(VXLAN)** 입니다.
+
+VXLAN은 Pod 패킷을 기존 VPC 네트워크 위에서 UDP 터널로 캡슐화 전송합니다.
+Pod는 VPC 외부 별도 IP 대역(10.244.0.0/16)을 사용하고, 노드 간 통신은 VXLAN 헤더를 붙인 UDP 패킷으로 처리됩니다.
+
+```
+[Pod 10.244.1.5] → [VXLAN 캡슐화] → [노드 EC2 IP:UDP 8472] → [목적지 노드] → [디캡슐화] → [Pod 10.244.2.3]
+```
+
+ENI 직접 할당 대비 단점은 캡슐화 오버헤드(~ 5 ~ 10% 레이턴시)이지만,
+**Re-Fit의 내부 트래픽(BE ↔ Redis, BE ↔ Kafka)은 동일 노드 또는 인접 노드 간 통신이므로 실질적 영향이 없습니다.**
+
+
 <strong>후보 비교</strong>
 
 | 모드 | 동작 방식 | 장점 | 단점 |
@@ -712,7 +761,7 @@ Weave Net의 2024년 프로젝트 아카이브 사례처럼, CNI를 교체하면
 | <strong>VXLAN (오버레이)</strong> | Pod 패킷을 VXLAN 헤더로 캡슐화하여 노드 간 UDP 전송 | VPC 라우팅 테이블 변경 불필요. 어떤 환경에서든 즉시 동작 | 캡슐화 오버헤드로 ~ 5 ~ 10% 레이턴시 추가 |
 | BGP | BGP 프로토콜로 Pod CIDR을 노드 간 광고 | 캡슐화 없어 네이티브 성능. 대규모 클러스터에서 효율적 | AWS VPC는 BGP 피어링을 기본 지원하지 않음. Transit Gateway 또는 별도 구성 필요 |
 | Native Routing (정적) | 호스트 라우팅 테이블 직접 사용 | 캡슐화 없는 최단 경로 | 노드 추가/제거 시마다 VPC 라우팅 테이블 수동 갱신 필요 |
-| AWS ENI | AWS ENI를 직접 Pod에 할당 | VPC 네이티브 IP, 최고 성능 | EKS 전제 설계. kubeadm 환경 사용 불가 |
+| AWS ENI | AWS ENI를 직접 Pod에 할당 | VPC 네이티브 IP, 최고 성능 | EKS + IRSA 전제 설계. kubeadm 환경에서 ENI 수 제한 + IAM 수동 관리 + 디버깅 복잡도 급증 |
 
 
 <strong>VXLAN 선택 이유</strong>
@@ -722,19 +771,15 @@ Re-Fit은 kubeadm + AWS VPC 환경입니다. 이 환경에서 BGP/Native Routing
 - <strong>BGP</strong> — AWS VPC는 내부에서 BGP 피어링을 기본 지원하지 않습니다. Transit Gateway 없이는 구성 자체가 불가능하거나 매우 복잡합니다.
 - <strong>Native Routing</strong> — 노드가 추가/제거될 때마다 해당 노드의 Pod CIDR을 VPC 라우팅 테이블에 수동 등록해야 합니다. Worker 스케일 아웃마다 이 작업이 반복됩니다.
 
-VXLAN은 이 운영 부담을 구조적으로 없앱니다.  
+VXLAN은 이 운영 부담을 구조적으로 없앱니다.
 Pod 패킷을 UDP로 캡슐화해 기존 VPC 네트워크 위에서 전송하므로 VPC 라우팅 테이블 변경이 전혀 필요 없습니다.
 
-<strong>성능 트레이드오프는 Re-Fit 규모에서 수용 가능합니다.</strong>  
-VXLAN 캡슐화 오버헤드는 ~ 5 ~ 10% 레이턴시 추가(노드 간 RTT ~ 0.5ms 수준)입니다.  
-Re-Fit의 내부 트래픽(BE ↔ Redis, BE ↔ Kafka)은 동일 노드 또는 인접 노드 간 통신이므로 실질적 영향이 없습니다.
-
-| | VXLAN | BGP | Native Routing |
-|:--|:-----|:----|:--------------|
-| VPC 라우팅 테이블 조작 | 불필요 | Transit GW 필요 | 노드마다 수동 갱신 |
-| 성능 | ~ 5 ~ 10% 오버헤드 | 네이티브 | 네이티브 |
-| kubeadm 환경 적합성 | 즉시 동작 | 구성 복잡 | 수동 관리 부담 |
-| Re-Fit 규모 (Pod ~ 20개) | <strong>성능 차이 무의미. 운영 부담 없음</strong> | 과잉 구성 | 운영 부담 |
+| | VXLAN | BGP | Native Routing | AWS ENI |
+|:--|:-----|:----|:--------------|:-------|
+| VPC 라우팅 테이블 조작 | 불필요 | Transit GW 필요 | 노드마다 수동 갱신 | 불필요 |
+| 성능 | ~ 5 ~ 10% 오버헤드 | 네이티브 | 네이티브 | **네이티브 최고** |
+| kubeadm 환경 적합성 | **즉시 동작** | 구성 복잡 | 수동 관리 부담 | IAM/ENI 수동 관리 필요 |
+| Re-Fit 규모 (Pod ~ 20개) | **성능 차이 무의미. 운영 부담 없음** | 과잉 구성 | 운영 부담 | ENI 수 제한 + 복잡도 |
 
 유일한 요구사항인 <strong>커널 5.10 이상</strong>은 Re-Fit이 사용하는 Amazon Linux 2의 기본 커널이 5.10이므로 추가 조치 없이 충족됩니다.
 
@@ -782,10 +827,31 @@ Cilium의 Hubble로 차단된 트래픽을 실시간 모니터링하여 정책 �
 | ② | <strong>kubeadm 환경 호환 + 최소 리소스</strong> | 클라우드 API에 의존하면 추가 설정 부담이 늘어납니다. Worker 자원이 제한적이므로 Ingress 자체의 리소스 점유를 최소화해야 합니다. |
 | ③ | <strong>장기 지속 가능한 기술 선택</strong> | 신규 채택하는 도구의 EOL이 임박하면 곧 재전환이 필요합니다. K8s 공식 표준 기반으로 장기 지속성을 확보해야 합니다. |
 
+**경로별 차등 제어를 트래픽 가중치로 처리할 수 없는가?**
+
+트래픽 가중치(weight-based routing)는 "동일한 연결 성격을 갖는 요청을 여러 백엔드에 비율로 분산"하는 도구입니다.
+예: `/api` 트래픽 90%를 BE-v1으로, 10%를 BE-v2로 → 카나리 배포에 사용.
+
+Re-Fit의 문제는 이와 다릅니다:
+- `/ws` 연결은 **수 시간 유지되는 WebSocket 장기 연결**
+- `/api` 요청은 **즉시 응답 후 종료되는 단발성 HTTP 요청**
+
+이 두 트래픽은 **연결 수명 자체가 다릅니다.** 가중치 분산이 아니라 **타임아웃 정책**이 다르게 적용되어야 합니다.
+트래픽 가중치로는 "WebSocket 연결은 3,600초 유지하고, REST 요청은 60초 후 끊어라"를 표현할 수 없습니다.
+
+다만, 트래픽 가중치가 유용한 시나리오는 별도로 존재합니다:
+
+| 시나리오 | 적용 방식 |
+|:---------|:---------|
+| BE 롤링 업데이트 중 카나리 배포 | `/api` 트래픽을 BE-v1 90% / BE-v2 10% 분산 |
+| AI 서버 신규 모델 점진적 전환 | `/api/ai` 트래픽을 기존 모델 Pod 80% / 신규 모델 Pod 20% 분산 |
+
+이 경우에도 Gateway API의 `HTTPRoute.backendRefs[].weight` 필드를 사용하면 경로별 타임아웃과 가중치 분산을 동시에 설정할 수 있습니다.
+
 
 ### 8.2 Gateway API와 기존 Ingress API 비교
 
-Gateway API는 K8s <strong>공식 차세대 트래픽 관리 표준</strong>입니다.  
+Gateway API는 K8s <strong>공식 차세대 트래픽 관리 표준</strong>입니다.
 기존 Ingress API를 대체하기 위해 K8s SIG-Network에서 설계했으며, 2023년 10월 v1.0 GA 이후 주요 구현체들이 안정화되었습니다.
 
 | | 기존 Ingress API | Gateway API |
@@ -796,13 +862,44 @@ Gateway API는 K8s <strong>공식 차세대 트래픽 관리 표준</strong>입�
 | 구현체 이식성 | 어노테이션이 구현체 종속 → 교체 시 설정 재작성 | 표준 API이므로 구현체 교체 시 매니페스트 재사용 가능 |
 | 프로젝트 지속성 | ingress-nginx: 2026.03 EOL | K8s SIG-Network 공식 표준, EOL 없음 |
 
+**ingress-nginx가 더 나은 점도 존재합니다**
+
+ingress-nginx를 단순히 "EOL이니 쓰면 안 된다"고 결론 내리는 것은 잘못된 논리입니다.
+Java 17이 2021년 LTS로 출시되고 지금도 가장 많이 쓰이는 버전인 것처럼,
+EOL 공지 자체가 즉시 사용을 중단해야 하는 이유는 아닙니다.
+
+ingress-nginx가 실제로 유리한 부분:
+
+| 항목 | ingress-nginx | Gateway API (Cilium) |
+|:----|:-------------|:--------------------|
+| 커뮤니티 레퍼런스 | **압도적으로 많음** — Stack Overflow, 한국어 블로그, 트러블슈팅 자료 풍부 | 상대적으로 적음. 한국어 자료 부족 |
+| 검증 수준 | 수년간 대규모 프로덕션 검증 | Gateway API v1.0 GA 2023년. 상대적으로 짧은 이력 |
+| 어노테이션 기반 설정 | 익숙하고 간단함 | HTTPRoute/Gateway CRD 학습 필요 |
+| NGINX 생태계 연동 | ModSecurity WAF, NGINX Plus 연동 용이 | 해당 없음 |
+
+**그럼에도 Gateway API를 선택한 이유**
+
+EOL이 선택의 직접 이유가 아닙니다. Re-Fit에서 Gateway API를 선택한 실제 근거는 다음 두 가지입니다.
+
+**① 경로별 타임아웃이 핵심 요구사항이고, ingress-nginx에서는 비표준 어노테이션으로만 구현됩니다.**
+`nginx.ingress.kubernetes.io/proxy-read-timeout`은 NGINX 구현체에만 존재하는 값입니다.
+Gateway API의 `HTTPRoute.timeouts`는 K8s 표준 스펙이므로, 구현체를 바꿔도 동일한 매니페스트가 작동합니다.
+
+**② Cilium을 CNI로 이미 선택했으므로 Gateway API 활성화가 별도 컴포넌트 추가 없이 가능합니다.**
+ingress-nginx를 선택하면 Cilium(CNI) + ingress-nginx(Ingress) 두 레이어를 별도로 관리해야 합니다.
+Cilium의 Gateway API 구현체를 활성화하면 CNI 하나로 통합됩니다.
+
+EOL은 "2026년 이후 신규 보안 취약점 발생 시 패치를 받지 못한다"는 의미입니다.
+현재 시점(2026년 3월)에 EOL이 도래했으므로, 지금 신규 채택한다면 처음부터 보안 패치 지원이 없는 상태로 시작하는 것입니다.
+이것이 Re-Fit에서 EOL을 탈락 사유로 포함시킨 이유입니다. 단, 이는 부차적인 이유이며 핵심은 ① ②입니다.
+
 
 ### 8.3 후보 비교
 
 | 후보 | ① 경로별 타임아웃 | ② kubeadm 호환 + 리소스 | ③ 장기 지속성 | 판정 |
 |:-----|:---------------|:---------------------|:------------|:-----|
 | <strong>Gateway API (Cilium 구현체)</strong> | HTTPRoute `timeouts` 필드로 route 단위 <strong>표준 API</strong> 제어 | Cilium에 통합. 별도 Ingress Pod 불필요 | K8s SIG-Network 공식 표준, EOL 없음 | <strong>선정</strong> |
-| <strong>ingress-nginx</strong> | 어노테이션(`proxy-read-timeout`)으로 가능하나 <strong>비표준</strong> | `helm install` 즉시 동작 ~ 100m/128Mi | <strong>2026.03 커뮤니티 EOL</strong> — 보안 패치 중단 리스크 | 탈락 — EOL |
+| <strong>ingress-nginx</strong> | 어노테이션(`proxy-read-timeout`)으로 가능하나 <strong>비표준. 구현체 교체 시 재작성 필요</strong> | `helm install` 즉시 동작 ~ 100m/128Mi. 레퍼런스 풍부 | **2026.03 커뮤니티 EOL 도래** — 현 시점 신규 채택 시 보안 패치 없는 상태로 시작 | 탈락 — 비표준 어노테이션 의존 + EOL 이후 신규 채택 |
 | <strong>Traefik</strong> | EntryPoint(글로벌) 레벨만 가능. <strong>경로별 제어 불가</strong> (GitHub Issue #3237, 2018년~ 미해결) | 즉시 동작, 경량 | 활발한 개발 | 탈락 — ①번 미충족 |
 | <strong>Contour</strong> | HTTPProxy CRD `timeoutPolicy`로 경로별 제어 가능 | 즉시 동작 | CNCF Incubating | 차선 — Envoy 2계층 운영 복잡도 추가 |
 | <strong>Kong</strong> | KongIngress CRD로 경로별 제어 | ~ 300m/512Mi — BE Pod 1개분 이상 | 활발한 개발 | 탈락 — 리소스 과잉 + Spring Security와 기능 중복 |
@@ -988,3 +1085,392 @@ Label 체계가 느슨하면 잘못된 서비스 연결이나 정책 누락이 �
 | `app` | `refit-be`, `refit-ai`, `refit-redis`, `refit-kafka` | Service Selector, NetworkPolicy podSelector, HPA scaleTargetRef |
 | `component` | `backend`, `ai`, `cache`, `queue`, `monitoring`, `gitops` | 워크로드 성격별 그룹핑 (운영 시 일괄 조회) |
 | `tier` | `app`, `infra`, `ops` | Stateless 앱 / Stateful 인프라 / 운영 도구 구분 |
+
+
+## 10. 인증서 관리 (Certificate Authority)
+
+### 10.1 Re-Fit 클러스터의 인증서 범위
+
+kubeadm 클러스터에서 인증서는 두 계층으로 나뉩니다.
+
+**① 클러스터 내부 인증서 (kubeadm 자동 관리)**
+
+| 인증서 | 용도 | 위치 |
+|:-------|:-----|:-----|
+| `ca.crt / ca.key` | 클러스터 Root CA. 모든 컴포넌트 인증의 기준 | `/etc/kubernetes/pki/` |
+| `apiserver.crt` | kube-apiserver TLS 서빙 인증서 | `/etc/kubernetes/pki/` |
+| `etcd/ca.crt` | etcd 전용 Root CA | `/etc/kubernetes/pki/etcd/` |
+| `front-proxy-ca.crt` | API Aggregation Layer 인증 | `/etc/kubernetes/pki/` |
+| kubelet 클라이언트 인증서 | 각 노드의 API Server 접근 인증 | `/var/lib/kubelet/pki/` |
+
+kubeadm은 초기화 시 이 인증서들을 자동 생성합니다.
+**기본 유효기간은 1년**이므로, 별도 조치 없이 방치하면 1년 후 클러스터 전체 통신이 중단됩니다.
+
+**② 외부 트래픽 인증서 (ACM 관리)**
+
+ALB → 클러스터 진입 트래픽의 TLS는 AWS ACM(Certificate Manager)에서 처리합니다.
+도메인 인증서를 ACM에 등록하고 ALB에 연결하면, 클러스터 내부는 HTTP 통신만 처리합니다.
+ACM 인증서는 AWS가 자동 갱신하므로 별도 관리 불필요합니다.
+
+
+### 10.2 클러스터 내부 인증서 갱신 전략
+
+**문제: kubeadm 1년 만료 기본값**
+
+kubeadm이 생성한 인증서는 기본 유효기간이 1년입니다.
+만료되면 `kube-apiserver`가 인증서 오류로 통신 불가 → 클러스터 관리 전체 마비입니다.
+HA CP 3대 환경에서도 인증서 만료는 동시에 발생하므로 예외 없이 관리가 필요합니다.
+
+**채택 방식: cert-manager를 이용한 자동 갱신**
+
+수동 갱신(`kubeadm certs renew`) 방식은 다음 문제가 있습니다:
+- 만료 90일 전 알림을 직접 설정하고 3대 CP 노드에 각각 접속해서 실행해야 합니다.
+- 갱신 직후 각 CP 노드의 static Pod(apiserver, controller-manager, scheduler)를 재시작해야 합니다.
+- 팀에서 이 작업을 잊으면 클러스터 전체 장애입니다.
+
+cert-manager를 도입하면 이 작업을 자동화할 수 있습니다.
+
+```
+cert-manager → ClusterIssuer(자체 CA) → Certificate 리소스 자동 갱신 → Secret에 최신 인증서 저장
+```
+
+**구체적인 통합 방법:**
+
+**Step 1. cert-manager 설치**
+```bash
+kubectl apply -f https://github.com/cert-manager/cert-manager/releases/download/v1.14.0/cert-manager.yaml
+```
+
+**Step 2. 클러스터 Root CA를 Kubernetes Secret으로 등록**
+```yaml
+# kubeadm이 생성한 /etc/kubernetes/pki/ca.crt와 ca.key를 Secret으로 등록
+apiVersion: v1
+kind: Secret
+metadata:
+  name: cluster-ca
+  namespace: cert-manager
+type: kubernetes.io/tls
+data:
+  tls.crt: <base64(ca.crt)>
+  tls.key: <base64(ca.key)>
+```
+
+**Step 3. ClusterIssuer 설정**
+```yaml
+apiVersion: cert-manager.io/v1
+kind: ClusterIssuer
+metadata:
+  name: refit-ca-issuer
+spec:
+  ca:
+    secretName: cluster-ca
+```
+
+**Step 4. 워크로드 내부 통신용 인증서 자동 발급 예시 (mTLS 확장 시)**
+```yaml
+apiVersion: cert-manager.io/v1
+kind: Certificate
+metadata:
+  name: refit-be-cert
+  namespace: refit-app
+spec:
+  secretName: refit-be-tls
+  issuerRef:
+    name: refit-ca-issuer
+    kind: ClusterIssuer
+  dnsNames:
+    - refit-be-svc.refit-app.svc.cluster.local
+  duration: 8760h   # 1년
+  renewBefore: 720h # 만료 30일 전 자동 갱신
+```
+
+cert-manager는 `renewBefore` 시점에 자동으로 새 인증서를 발급하고 Secret을 갱신합니다.
+Pod 재시작 없이 인증서가 교체됩니다(파일 시스템 마운트 기준).
+
+**kubeadm 컴포넌트 인증서(apiserver, etcd 등)는 별도 처리**
+
+cert-manager는 K8s Secret 기반으로 동작하므로, kubeadm static Pod가 직접 파일로 읽는 `/etc/kubernetes/pki/` 인증서는 cert-manager로 직접 관리할 수 없습니다.
+이 인증서들은 다음 방식으로 관리합니다:
+
+| 방식 | 내용 |
+|:-----|:-----|
+| **자동화 스크립트** | 만료 60일 전 `kubeadm certs renew all` 실행 → static Pod 자동 재시작 → 완료 시 Discord 알림 |
+| **갱신 주기** | 연 1회 채용 시즌 종료 직후(트래픽 저점) 정기 실행 |
+| **모니터링** | `kubeadm certs check-expiration` 출력을 Prometheus Exporter로 수집하여 Grafana 알림 설정 |
+
+```bash
+# 만료일 확인
+kubeadm certs check-expiration
+
+# 전체 갱신 (CP 노드에서 실행)
+kubeadm certs renew all
+
+# 갱신 후 static Pod 재시작 (kubelet이 자동 감지하지 못하는 경우)
+crictl pods --name kube-apiserver -q | xargs -I{} crictl stopp {}
+```
+
+
+### 10.3 인증서 구조 요약
+
+```
+Root CA (kubeadm 생성, /etc/kubernetes/pki/ca.crt)
+├── kube-apiserver.crt           — API Server TLS (kubeadm 관리, 연 1회 갱신)
+├── apiserver-kubelet-client.crt — API Server → kubelet 클라이언트 인증
+├── front-proxy-ca.crt           — Aggregation Layer
+└── etcd/ca.crt                  — etcd 전용 Root CA
+    ├── etcd-server.crt          — etcd 서버 TLS
+    └── etcd-peer.crt            — etcd 피어 간 통신
+
+cert-manager (ClusterIssuer: refit-ca-issuer)
+└── 워크로드 인증서 (향후 mTLS 확장 시 자동 발급/갱신)
+
+AWS ACM (외부 트래픽 TLS, AWS 자동 갱신)
+└── *.refit.co.kr → ALB HTTPS 리스너
+```
+
+| 인증서 계층 | 관리 주체 | 갱신 방식 |
+|:-----------|:---------|:---------|
+| 클러스터 컴포넌트 (apiserver, etcd) | kubeadm + 자동화 스크립트 | 연 1회 정기 갱신 + Grafana 만료 알림 |
+| 워크로드 내부 통신 (mTLS) | cert-manager | 자동 갱신 (renewBefore 설정) |
+| 외부 트래픽 TLS | AWS ACM | AWS 자동 갱신 |
+
+
+## 11. CD 전략: ArgoCD GitOps 전환
+
+### 11.1 현재 CI/CD 구성 현황
+
+현재 Re-Fit은 다음과 같은 CI/CD 파이프라인을 운영합니다:
+
+**Git 브랜치 전략:** Git Flow — `main` (프로덕션), `develop` (개발), `feature/*` (기능 개발)
+
+**Backend (Spring Boot)**
+
+| 단계 | 트리거 | 도구 | 내용 |
+|:-----|:-------|:-----|:-----|
+| CI: lint-and-test | PR → develop/main | GitHub Actions | `gradlew compileJava` + `bootJar` 빌드 검증 |
+| CI: integration | push → develop | GitHub Actions | 의존성 보안 스캔 (bandit/ruff 유사) |
+| CI: release-dev | push → develop (integration 성공 후) | GitHub Actions | ECR에 `develop-{sha}` 태그 이미지 빌드 + push → `cd-dev.yml` 트리거 |
+| CD: deploy-dev | `cd-dev.yml` dispatch | GitHub Actions | SSH → 개발 서버 `docker compose pull/up` |
+| CI: release-prod | push → main | GitHub Actions | ECR에 `production-{sha}` 이미지 빌드 + push |
+| CD: deploy-prod | release-prod 성공 후 | GitHub Actions + **AWS CodeDeploy** | S3에 revision zip 업로드 → CodeDeploy Blue/Green 배포 |
+
+**AI (FastAPI)**
+
+| 단계 | 트리거 | 도구 | 내용 |
+|:-----|:-------|:-----|:-----|
+| CI: lint-and-test | PR → develop/main | GitHub Actions | `ruff` lint/format check + `bandit` 보안 스캔 |
+| CI: release-dev | push → develop | GitHub Actions | ECR에 `develop-{sha}` 이미지 빌드 + `cd-dev.yml` 트리거 |
+| CD: deploy-dev | `cd-dev.yml` dispatch | GitHub Actions | SSH → 개발 서버 `docker compose pull/up` |
+| CI: release-prod | push → main | GitHub Actions | ECR에 `main-{sha}` 이미지 빌드 + `cd-prod.yml` 트리거 |
+| CD: deploy-prod | `cd-prod.yml` dispatch | **GitHub Actions** (SSH 직접 배포) | SSH → 프로덕션 서버 `docker compose pull/up` |
+
+현재 Backend는 CodeDeploy Blue/Green, AI는 GitHub Actions SSH 직접 배포로 **CD 방식이 서로 다릅니다.**
+K8s 전환 후에는 이 두 경로를 ArgoCD 하나로 통일합니다.
+
+
+### 11.2 K8s 전환 후 CI/CD 파이프라인 설계
+
+**핵심 원칙: CI는 GitHub Actions, CD는 ArgoCD**
+
+```
+[GitHub] push → [GitHub Actions CI] → ECR 이미지 빌드/push → [Image Tag를 K8s 매니페스트에 반영] → [ArgoCD Sync]
+```
+
+GitHub Actions는 **이미지를 만드는 것까지만** 담당합니다.
+K8s 클러스터에 실제 배포하는 것은 ArgoCD가 담당합니다.
+ArgoCD는 Git 저장소의 매니페스트를 지속적으로 감시하고, 변경이 생기면 클러스터 상태를 동기화합니다.
+
+
+### 11.3 매니페스트 저장소 구조
+
+K8s 전환 후 별도 **GitOps 저장소**(`19-team-project-cloud`)를 매니페스트 관리에 사용합니다.
+현재 cloud 저장소를 그대로 활용합니다.
+
+```
+19-team-project-cloud/
+└── k8s/
+    ├── base/                    # 환경 공통 기본 매니페스트
+    │   ├── be/
+    │   │   ├── deployment.yaml
+    │   │   ├── service.yaml
+    │   │   └── hpa.yaml
+    │   ├── ai/
+    │   │   ├── deployment.yaml
+    │   │   └── service.yaml
+    │   └── kustomization.yaml
+    └── overlays/
+        ├── dev/                 # develop 환경 오버레이
+        │   ├── patch-image.yaml # 이미지 태그 패치
+        │   └── kustomization.yaml
+        └── prod/                # main 환경 오버레이
+            ├── patch-image.yaml
+            └── kustomization.yaml
+```
+
+Kustomize를 사용하여 base 매니페스트를 환경별로 오버레이합니다.
+이미지 태그만 환경별로 다르고, 나머지 설정은 base를 공유합니다.
+
+
+### 11.4 전환 후 파이프라인 흐름
+
+**개발 환경 (develop 브랜치)**
+
+```
+[개발자] feature/* → develop PR 오픈
+    ↓
+[GitHub Actions: lint-and-test]
+  BE: gradlew compileJava + bootJar 빌드 검증
+  AI: ruff lint/format + bandit 보안 스캔
+    ↓ (PR 머지)
+[GitHub Actions: release-dev]
+  ECR에 develop-{sha7} 이미지 빌드 + push
+    ↓
+[GitHub Actions: update-manifest] ← 신규 추가
+  k8s/overlays/dev/patch-image.yaml의 이미지 태그를 develop-{sha7}로 수정
+  cloud 저장소에 자동 커밋 ("chore: update be image to develop-abc1234")
+    ↓
+[ArgoCD: Auto Sync]
+  cloud 저장소 변경 감지 → 개발 클러스터에 롤링 업데이트 적용
+  Health Check 통과 확인 → Discord 알림
+```
+
+**프로덕션 환경 (main 브랜치)**
+
+```
+[개발자] develop → main PR 오픈 (코드 리뷰 필수)
+    ↓
+[GitHub Actions: lint-and-test] (재검증)
+    ↓ (PR 머지)
+[GitHub Actions: release-prod]
+  ECR에 production-{sha7} 이미지 빌드 + push
+    ↓
+[GitHub Actions: update-manifest]
+  k8s/overlays/prod/patch-image.yaml 이미지 태그 수정
+  cloud 저장소 자동 커밋
+    ↓
+[ArgoCD: Manual Sync] ← 프로덕션은 수동 승인
+  ArgoCD UI/CLI에서 팀원이 Sync 버튼 클릭 또는 승인
+  롤링 업데이트 → Health Check → Discord 알림
+```
+
+프로덕션은 ArgoCD의 `syncPolicy.automated`를 비활성화하여 **수동 승인 후 배포**합니다.
+의도치 않은 자동 배포로 서비스가 영향받는 것을 방지합니다.
+
+
+### 11.5 GitHub Actions 워크플로우 변경 사항
+
+현재 CD 관련 step(SSH 직접 배포, CodeDeploy 호출)을 **매니페스트 업데이트 step으로 교체**합니다.
+
+**추가되는 step (release-dev/prod job 마지막에 추가)**
+
+```yaml
+- name: Update K8s Manifest (GitOps)
+  env:
+    GITHUB_TOKEN: ${{ secrets.PAT }}
+  run: |
+    git clone https://x-access-token:${GITHUB_TOKEN}@github.com/100-hours-a-week/19-team-project-cloud.git
+    cd 19-team-project-cloud
+
+    # BE 예시 (AI는 경로만 다름)
+    sed -i "s|image: .*refit-backend:.*|image: ${{ steps.ecr.outputs.registry }}/${{ secrets.ECR_REPOSITORY_BACKEND }}:${{ steps.image-tag.outputs.tag }}|" \
+      k8s/overlays/dev/patch-image.yaml
+
+    git config user.name "github-actions[bot]"
+    git config user.email "github-actions[bot]@users.noreply.github.com"
+    git add k8s/overlays/dev/patch-image.yaml
+    git commit -m "chore: update be image to ${{ steps.image-tag.outputs.tag }}"
+    git push
+```
+
+**제거되는 step:**
+- BE prod: `Create CodeDeploy revision and deploy` + `Wait for CodeDeploy` step
+- AI prod: `Deploy to EC2 via SSH` step
+- BE dev: `Deploy to Dev Server via SSH` + `Health Check` step (ArgoCD Health Check로 대체)
+- AI dev: `Deploy to Dev Server via SSH` step
+
+
+### 11.6 ArgoCD 설정
+
+**Application 리소스 (dev 예시)**
+
+```yaml
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: refit-dev
+  namespace: argocd
+spec:
+  project: default
+  source:
+    repoURL: https://github.com/100-hours-a-week/19-team-project-cloud
+    targetRevision: main
+    path: k8s/overlays/dev
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: refit-app
+  syncPolicy:
+    automated:            # dev는 자동 Sync
+      prune: true         # 삭제된 리소스 자동 제거
+      selfHeal: true      # 클러스터 상태가 Git과 다르면 자동 복원
+    syncOptions:
+      - CreateNamespace=true
+      - PrunePropagationPolicy=foreground
+    retry:
+      limit: 3
+      backoff:
+        duration: 5s
+        factor: 2
+        maxDuration: 3m
+```
+
+```yaml
+# prod는 syncPolicy.automated 없음 → 수동 Sync
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: refit-prod
+  namespace: argocd
+spec:
+  project: default
+  source:
+    repoURL: https://github.com/100-hours-a-week/19-team-project-cloud
+    targetRevision: main
+    path: k8s/overlays/prod
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: refit-app
+  # syncPolicy 없음 → 수동 승인 필요
+```
+
+
+### 11.7 롤백 전략
+
+현재 CodeDeploy 기반 롤백(`aws deploy create-deployment --previous-revision`)과 GitHub Actions `rollback.yml`은 다음으로 대체됩니다.
+
+**ArgoCD 롤백 (K8s 전환 후)**
+
+```bash
+# ArgoCD CLI로 이전 Git 커밋으로 롤백
+argocd app rollback refit-prod <revision-number>
+
+# 또는 ArgoCD UI에서 History → 이전 버전 선택 → Rollback 버튼
+```
+
+ArgoCD는 모든 배포 이력을 Git 커밋 기준으로 관리합니다.
+특정 커밋 시점의 매니페스트 상태로 즉시 롤백할 수 있으며, `kubectl rollout undo`보다 더 명확한 상태 추적이 가능합니다.
+
+| 항목 | 현재 (CodeDeploy/SSH) | K8s 전환 후 (ArgoCD) |
+|:-----|:---------------------|:--------------------|
+| 롤백 단위 | EC2 인스턴스 + AppSpec 리비전 | Git 커밋 |
+| 롤백 속도 | ~ 3 ~ 5분 (CodeDeploy 처리) | ~ 30초 ~ 1분 (롤링 업데이트) |
+| 롤백 추적 | AWS Console / CloudTrail | ArgoCD UI / Git History |
+| WebSocket 연결 유지 | 보장 안됨 (Blue/Green 전환 시 끊김) | K8s 롤링 업데이트로 점진적 전환 |
+
+
+### 11.8 현재 → K8s 전환 마이그레이션 순서
+
+1. Gihub 저장소에 `k8s/` 디렉토리 구조 생성 및 base 매니페스트 작성
+2. ArgoCD 설치 (`argocd` 네임스페이스) + Application 리소스 등록
+3. 개발 환경부터 전환 — develop 브랜치 push 시 기존 SSH 배포 대신 매니페스트 업데이트 + ArgoCD Sync
+4. 개발 환경 안정화 확인 (2주 운영) 후 프로덕션 전환
+5. 기존 CodeDeploy 관련 AWS 리소스 정리 (Deployment Group, AppSpec S3 버킷)
