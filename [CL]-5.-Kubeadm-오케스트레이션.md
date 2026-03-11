@@ -1219,11 +1219,11 @@ ArgoCD는 Git 저장소의 매니페스트를 지속적으로 감시하고, 변�
 
 ### 11.3 매니페스트 저장소 구조
 
-K8s 전환 후 별도 **GitOps 저장소**(`19-team-project-cloud`)를 매니페스트 관리에 사용합니다.
+K8s 전환 후 별도 **GitOps 저장소**를 매니페스트 관리에 사용합니다.
 현재 cloud 저장소를 그대로 활용합니다.
 
 ```
-19-team-project-cloud/
+/
 └── k8s/
     ├── base/                    # 환경 공통 기본 매니페스트
     │   ├── be/
@@ -1304,8 +1304,8 @@ Kustomize를 사용하여 base 매니페스트를 환경별로 오버레이합�
   env:
     GITHUB_TOKEN: ${{ secrets.PAT }}
   run: |
-    git clone https://x-access-token:${GITHUB_TOKEN}@github.com/100-hours-a-week/19-team-project-cloud.git
-    cd 19-team-project-cloud
+    git clone https://x-access-token:${GITHUB_TOKEN}@github.com/xxx.git
+    cd xxx
 
     # BE 예시 (AI는 경로만 다름)
     sed -i "s|image: .*refit-backend:.*|image: ${{ steps.ecr.outputs.registry }}/${{ secrets.ECR_REPOSITORY_BACKEND }}:${{ steps.image-tag.outputs.tag }}|" \
@@ -1338,7 +1338,7 @@ metadata:
 spec:
   project: default
   source:
-    repoURL: https://github.com/100-hours-a-week/19-team-project-cloud
+    repoURL: https://github.com/100-hours-a-week/xxx
     targetRevision: main
     path: k8s/overlays/dev
   destination:
@@ -1369,7 +1369,7 @@ metadata:
 spec:
   project: default
   source:
-    repoURL: https://github.com/100-hours-a-week/19-team-project-cloud
+    repoURL: https://github.com/100-hours-a-week/xxx
     targetRevision: main
     path: k8s/overlays/prod
   destination:
