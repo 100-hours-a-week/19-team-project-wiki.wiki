@@ -20,32 +20,32 @@
 
 ```mermaid
 flowchart TD
-    subgraph Phase 1 [Phase 1: 공동 작업 (순차 필수)]
+    subgraph Phase1 ["Phase 1: 공동 작업 (순차 필수)"]
         direction TB
-        A[AWS 인프라 프로비저닝<br>Master 1, Worker 1] --> B[kubeadm 클러스터 부트스트랩]
-        B --> C[Cilium CNI 설치]
+        A["AWS 인프라 프로비저닝<br>Master 1, Worker 1"] --> B["kubeadm 클러스터 부트스트랩"]
+        B --> C["Cilium CNI 설치"]
     end
 
-    subgraph Phase 2 [Phase 2: 병렬 작업 (독립 진행)]
+    subgraph Phase2 ["Phase 2: 병렬 작업 (독립 진행)"]
         direction LR
-        subgraph Track A [🅰 인프라/네트워크]
-            A1[네임스페이스 및 Quota 생성] --> A2[Gateway API 및 ALB 직접 연결]
-            A2 --> A3[단일 노드 내 NetworkPolicy 격리]
+        subgraph TrackA ["🅰 인프라/네트워크"]
+            A1["네임스페이스 및 Quota 생성"] --> A2["Gateway API 및 ALB 직접 연결"]
+            A2 --> A3["단일 노드 내 NetworkPolicy 격리"]
         end
-        subgraph Track B [🅱 워크로드/운영]
-            B1[Stateful 파드 배포<br>Redis, Kafka] --> B2[App 배포 리소스 다이어트<br>BE, AI 설정]
-            B2 --> B3[경량화된 배포/관측 파이프라인]
+        subgraph TrackB ["🅱 워크로드/운영"]
+            B1["Stateful 파드 배포<br>Redis, Kafka"] --> B2["App 배포 리소스 다이어트<br>BE, AI 설정"]
+            B2 --> B3["경량화된 배포/관측 파이프라인"]
         end
     end
 
-    subgraph Phase 3 [Phase 3: 통합 검증 (공동)]
+    subgraph Phase3 ["Phase 3: 통합 검증 (공동)"]
         direction TB
-        T1[네트워크 흐름 및<br>WebSocket 유지 테스트] --> T2[단일 노드 OOM 방어 및<br>배포(Surge) 테스트]
+        T1["네트워크 흐름 및<br>WebSocket 유지 테스트"] --> T2["단일 노드 OOM 방어 및<br>배포(Surge) 테스트"]
     end
 
-    Phase 1 -->|Cilium Ready 상태에서 분기| Phase 2
-    Track A --> Phase 3
-    Track B --> Phase 3
+    Phase1 -->|"Cilium Ready 상태에서 분기"| Phase2
+    TrackA --> Phase3
+    TrackB --> Phase3
 ```
 
 ---
