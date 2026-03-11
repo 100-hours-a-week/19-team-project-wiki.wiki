@@ -197,7 +197,7 @@ AWS 크레딧이 제한된 상황에서 EKS 대비 Control Plane 비용을 절�
 
 ### 5.1 아키텍처 다이어그램
 
-<img width="1000" height="550" alt="k8s_architecture" src="https://github.com/user-attachments/assets/711faf50-ec82-4d77-89ab-e449c9b33467" />
+<img width="1000" height="500" alt="k8s_architecture" src="https://github.com/user-attachments/assets/711faf50-ec82-4d77-89ab-e449c9b33467" />
 
 ### 5.2 클러스터 내부/외부 배치 기준
 
