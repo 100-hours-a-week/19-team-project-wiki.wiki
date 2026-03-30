@@ -1,7 +1,10 @@
 # Re-Fit
 
 ### 프로젝트 기간: 2025.12.22 ~ 2026.03.26<br>
-### [서비스 바로가기](your-link)
+
+<img width="900" height="450" alt="Welcome" src="https://github.com/user-attachments/assets/09283c58-515f-4217-bdd2-34b55b5f5fd8" />
+
+### [서비스 바로가기](https://re-fit.kr)
 
 <br>
 
