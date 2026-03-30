@@ -36,11 +36,6 @@ GitHub Actions 기반 자동 빌드·테스트 파이프라인 설계
 ## [5단계: Kubeadm 오케스트레이션](https://github.com/100-hours-a-week/19-team-project-wiki/wiki/%5BCL%5D-5.-Kubeadm-%EC%98%A4%EC%BC%80%EC%8A%A4%ED%8A%B8%EB%A0%88%EC%9D%B4%EC%85%98)
 kubeadm 기반 Kubernetes 클러스터 구성 및 워크로드 운영
 
-<br>
-
-## [6단계: Kubernetes 기반 배포 자동화](https://github.com/100-hours-a-week/19-team-project-wiki/wiki/%5BCL%5D-6.-Kubernetes-%EA%B8%B0%EB%B0%98-%EB%B0%B0%ED%8F%AC-%EC%9E%90%EB%8F%99%ED%99%94)
-Kubernetes 클러스터에서의 자동 배포 및 GitOps 기반 운영
-
 <br><br>
 
 ## 클라우드 인프라 운영 문서
