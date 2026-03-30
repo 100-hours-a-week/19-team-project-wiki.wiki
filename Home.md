@@ -92,10 +92,17 @@
 | 26.01.05 ~ 26.01.18 | 설계 |
 | 26.01.19 ~ 26.02.01 | MVP 개발 |
 | 26.02.06 ~ 26.02.08 | 1차 배포 및 출시 |
+| 26.02.09 ~ 26.02.15 | v2 업데이트 개발 |
+| 26.02.16 ~ 26.02.22 | 설 연휴 |
+| 26.02.23 ~ 26.03.01 | v2 업데이트 개발 |
+| 26.03.02 ~ 26.03.08 | 2차 배포 및 출시 |
+| 26.03.09 ~ 26.03.22 | v3 업데이트 개발 |
+| 26.03.23 ~ 26.03.26 | 프로젝트 마무리 |
 
 <br>
 
 ## 하위 위키 보기
 - [Frontend Wiki 바로가기](https://github.com/100-hours-a-week/19-team-project-wiki/wiki/Frontend-Wiki)
 - [Backend Wiki 바로가기](https://github.com/100-hours-a-week/19-team-project-wiki/wiki/Backend-Wiki)
+- [AI Wiki 바로가기](https://github.com/100-hours-a-week/19-team-project-wiki/wiki/AI-Wiki)
 - [Cloud Wiki 바로가기](https://github.com/100-hours-a-week/19-team-project-wiki/wiki/Cloud-Wiki)
