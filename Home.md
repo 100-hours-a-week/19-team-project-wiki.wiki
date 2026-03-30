@@ -14,7 +14,6 @@
 > - [팀원 소개](#팀원-소개)
 > - [기술 스택](#기술-스택)
 > - [개발 일정](#개발-일정)
-> - [API 명세서](#api-명세서)
 > - [하위 위키 보기](#하위-위키-보기)
 
 <br>
@@ -93,11 +92,6 @@
 | 26.01.05 ~ 26.01.18 | 설계 |
 | 26.01.19 ~ 26.02.01 | MVP 개발 |
 | 26.02.06 ~ 26.02.08 | 1차 배포 및 출시 |
-
-<br>
-
-## API 명세서
-- [Google Sheet](https://docs.google.com/spreadsheets/d/1QBs7dQOcjjIGcdijpyEEc1earnJgpRAvaCMY7v1ZS5s/edit?usp=drive_link)
 
 <br>
 
