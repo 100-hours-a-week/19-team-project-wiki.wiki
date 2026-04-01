@@ -1,4 +1,4 @@
-<h1> ✨ Re-Fit </h1>
+<h1> ✨ Re:Fit </h1>
     <ul>
         <li><a href="https://github.com/100-hours-a-week/19-team-project-wiki/wiki"> Home</a> </li>
         <li><a href="https://github.com/100-hours-a-week/19-team-project-wiki/wiki/Vision"> Vision</a> </li>
