@@ -70,5 +70,5 @@ FE, BE, AI의 서비스 로그를 CloudWatch에서 중앙 관리 가능
 
 <br>
 
-## [침해사고 분석 및 대응 보고서 (1차)](https://github.com/100-hours-a-week/19-team-project-wiki/wiki/%5BCL%5D-M5-%E2%80%90-%EC%B9%A8%ED%95%B4%EC%82%AC%EA%B3%A0-%EB%B6%84%EC%84%9D-%EB%B0%8F-%EB%8C%80%EC%9D%91-%EB%B3%B4%EA%B3%A0%EC%84%9C-(1%EC%B0%A8))
+## [침해사고 분석 및 대응 보고서](https://github.com/100-hours-a-week/19-team-project-wiki/wiki/%5BCL%5D-M5-%E2%80%90-%EC%B9%A8%ED%95%B4%EC%82%AC%EA%B3%A0-%EB%B6%84%EC%84%9D-%EB%B0%8F-%EB%8C%80%EC%9D%91-%EB%B3%B4%EA%B3%A0%EC%84%9C)
 실제 발생한 침해사고 기반 원인 및 대응 1차 분석 보고서
