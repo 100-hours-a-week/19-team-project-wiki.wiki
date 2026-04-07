@@ -22,12 +22,6 @@
         <li><a href="https://www.figma.com/design/GSMNgeO0I38f38jrU8EHfG/19%ED%8C%80-%EA%B8%B0%ED%9A%8D-%EB%AC%B8%EC%84%9C?node-id=7223-21707&t=IskIBrJBahNMcvNA-1"> Planning (Figma)</a> </li>
     </ul>
 
-<h1> 📘 Plan </h1>
-    <ul>
-        <li><a href="https://github.com/100-hours-a-week/19-team-project-wiki/wiki/Product%E2%80%90Backlog%E2%80%90Template"> Product Plan</a> </li>
-        <li><a href="https://github.com/100-hours-a-week/19-team-project-wiki/wiki/Release%E2%80%90Planning%E2%80%90Template"> Development Plan</a> </li>
-    </ul>
-
 <h1> 💬 Logs </h1>
     <ul>
         <li><a href="https://github.com/orgs/100-hours-a-week/projects/300/views/1"> Kanban Board</a> </li>
