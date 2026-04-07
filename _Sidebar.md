@@ -14,7 +14,6 @@
 
 <h1> 📗 Docs </h1>
     <ul>
-        <li><a href="https://docs.google.com/spreadsheets/d/1QBs7dQOcjjIGcdijpyEEc1earnJgpRAvaCMY7v1ZS5s/edit?usp=sharing"> API Spec</a> </li>
         <li><a href="https://www.erdcloud.com/d/TsT4E4Cqrxz7erpAb"> ERD</a> </li>
         <li><a href="https://docs.google.com/spreadsheets/d/12JYvaf5Xou-VlDUWshLekFJxJN0SJeisCq7YqXl5BpY/edit?usp=sharing"> TC/TS</a> </li>
         <li><a href="https://docs.google.com/presentation/d/1yGEEWFOU2RaZvii4BfPdISCrtwf8vm-GyjSZGVDhwM4/edit?usp=sharing"> PPT</a> </li>
