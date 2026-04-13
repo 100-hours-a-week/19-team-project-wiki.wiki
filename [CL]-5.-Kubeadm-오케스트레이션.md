@@ -225,6 +225,7 @@ AWS 크레딧이 제한된 상황에서 EKS 대비 Control Plane 비용을 절�
 | AI 모델 (RunPod) | 클러스터의 목적은 요청 조정이지 GPU 연산이 아님. 모델 서빙은 외부 GPU 전용 서비스로 분리 |
 | FE (Next.js) | 정적 자산 제공과 엣지 캐싱은 K8s가 잘하는 영역이 아님. Worker 자원을 API 처리에 집중 |
 
+<br>
 
 ## 6. 노드 구성 및 사이징
 
@@ -515,6 +516,7 @@ AI, Redis, Kafka는 상시 1 Pod 고정이라 AntiAffinity 분산 대상이 없�
 Re-Fit은 단일 Worker Pool 구조(2 ~ 3대)이며, 노드를 역할별로 분리할 만큼 규모가 크지 않습니다.  
 네임스페이스 + ResourceQuota로 논리적 격리가 충분하므로 이 규모에서 Taint/Toleration은 과한 제어입니다.
 
+<br>
 
 ## 7. CNI 선정: Cilium (VXLAN 모드)
 
@@ -744,6 +746,7 @@ Cilium의 Hubble로 차단된 트래픽을 실시간 모니터링하여 정책 �
 
 기본값을 변경할 기술적 이유가 없고, 커뮤니티 레퍼런스와 트러블슈팅 문서가 기본 CIDR 기준으로 작성되어 있어 디버깅 시 참고 자료 활용이 용이합니다.
 
+<br>
 
 ## 8. Ingress 설계: Gateway API (Cilium 구현체)
 
@@ -956,6 +959,7 @@ Envoy 기반이므로 라우팅 설정 변경 시 <strong>xDS 동적 업데이�
 ingress-nginx는 설정 변경 시 NGINX worker 프로세스를 reload하는데, 이 순간 기존 WebSocket 연결이 강제 종료됩니다.  
 Envoy의 xDS는 런타임에 설정을 동적으로 교체하므로 기존 연결이 유지됩니다.
 
+<br>
 
 ## 9. 네임스페이스 및 자원 격리 정책
 
@@ -1023,6 +1027,7 @@ Label 체계가 느슨하면 잘못된 서비스 연결이나 정책 누락이 �
 | `component` | `backend`, `ai`, `cache`, `queue`, `monitoring`, `gitops` | 워크로드 성격별 그룹핑 (운영 시 일괄 조회) |
 | `tier` | `app`, `infra`, `ops` | Stateless 앱 / Stateful 인프라 / 운영 도구 구분 |
 
+<br>
 
 ## 10. 인증서 관리 (Certificate Authority)
 
@@ -1171,6 +1176,7 @@ AWS ACM (외부 트래픽 TLS, AWS 자동 갱신)
 | 워크로드 내부 통신 (mTLS) | cert-manager | 자동 갱신 (renewBefore 설정) |
 | 외부 트래픽 TLS | AWS ACM | AWS 자동 갱신 |
 
+<br>
 
 ## 11. CD 전략: ArgoCD GitOps 전환
 
