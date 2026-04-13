@@ -1,5 +1,3 @@
-# V2 배포 아키텍처 전환: EC2 → OpenNext + SST (CloudFront + S3 + Lambda)
-
 ## 1. 개요
 
 V1에서는 빌드 아티팩트를 EC2 인스턴스에 전송하고, PM2로 Next.js 서버를 실행하는 방식으로 프로덕션을 운영했다. V2에서는 이를 **OpenNext + SST 기반의 서버리스 아키텍처**(CloudFront + S3 + Lambda)로 전환한다.
