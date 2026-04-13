@@ -55,8 +55,8 @@ kubeadm 기반 Kubernetes 클러스터 구성 및 워크로드 운영
 
 <br>
 
-## [프론트엔드 배포 아키텍처 Serverless로의 전환(EC2 → OpenNext SST)](https://github.com/100-hours-a-week/19-team-project-wiki/wiki/%5BCL%5D-V2-FE-%EB%B0%B0%ED%8F%AC-%EC%95%84%ED%82%A4%ED%85%8D%EC%B2%98-%EC%A0%84%ED%99%98-EC2-%E2%86%92-OpenNext---SST-(CloudFront---S3---Lambda))
-서비스 버전 업데이트(V1 → V2)에 따른 프론트엔드 배포 아키텍처 전환
+## [프론트엔드 배포 아키텍처 Serverless로의 전환](https://github.com/100-hours-a-week/19-team-project-wiki/wiki/%5BCL%5D-V2-FE-%EB%B0%B0%ED%8F%AC-%EC%95%84%ED%82%A4%ED%85%8D%EC%B2%98-%EC%A0%84%ED%99%98-EC2-%E2%86%92-OpenNext---SST-(CloudFront---S3---Lambda))
+서비스 버전 업데이트에 따른 프론트엔드 배포 아키텍처 전환 (EC2 → OpenNext SST)
 
 <br>
 
