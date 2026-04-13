@@ -97,11 +97,6 @@ AI 서버로 이력서 파싱 요청을 전송하고 결과를 저장하는 기�
 
 <br />
 
-## 트러블 슈팅
-- [1. 트러블 슈팅 제목](링크)
-
-<br />
-
 ## ERD
 > [ERD CLOUD](https://www.erdcloud.com/d/TsT4E4Cqrxz7erpAb)
 
