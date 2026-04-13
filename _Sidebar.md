@@ -14,7 +14,7 @@
 
 <h1> 📗 Docs </h1>
     <ul>
-        <li><a href="https://www.erdcloud.com/d/TsT4E4Cqrxz7erpAb"> ERD</a> </li>
+        <li><a href="https://github.com/100-hours-a-week/19-team-project-wiki/wiki/%5BBE%5D-1.-ERD-%EC%84%A4%EA%B3%84"> ERD</a> </li>
         <li><a href="https://docs.google.com/spreadsheets/d/12JYvaf5Xou-VlDUWshLekFJxJN0SJeisCq7YqXl5BpY/edit?usp=sharing"> TC/TS</a> </li>
         <li><a href="https://docs.google.com/presentation/d/1yGEEWFOU2RaZvii4BfPdISCrtwf8vm-GyjSZGVDhwM4/edit?usp=sharing"> PPT</a> </li>
         <li><a href="https://www.figma.com/board/o1WfwQdPfJIe92c327FJZV/19-team-ideation?node-id=0-1&t=C4pdbNkVvxBi4mup-1"> Ideation (Figjam)</a> </li>
