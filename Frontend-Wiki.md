@@ -1,4 +1,4 @@
-# RE:FIT Frontend Wiki
+# Re:Fit Frontend Wiki
 
 ### Repository
 [Frontend Repository](https://github.com/100-hours-a-week/19-team-project-fe)
