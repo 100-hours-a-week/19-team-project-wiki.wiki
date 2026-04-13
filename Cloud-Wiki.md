@@ -55,6 +55,11 @@ kubeadm 기반 Kubernetes 클러스터 구성 및 워크로드 운영
 
 <br>
 
+## [프론트엔드 배포 아키텍처 Serverless로의 전환(EC2 → OpenNext SST)](https://github.com/100-hours-a-week/19-team-project-wiki/wiki/%5BCL%5D-V2-FE-%EB%B0%B0%ED%8F%AC-%EC%95%84%ED%82%A4%ED%85%8D%EC%B2%98-%EC%A0%84%ED%99%98-EC2-%E2%86%92-OpenNext---SST-(CloudFront---S3---Lambda))
+서비스 버전 업데이트(V1 → V2)에 따른 프론트엔드 배포 아키텍처 전환
+
+<br>
+
 ## [수동 롤백 프로세스 정립](https://github.com/100-hours-a-week/19-team-project-wiki/wiki/%5BCL%5D-M5-%E2%80%90-%EC%88%98%EB%8F%99-%EB%A1%A4%EB%B0%B1-%ED%94%84%EB%A1%9C%EC%84%B8%EC%8A%A4-%EC%A0%95%EB%A6%BD)
 GitHub Actions 기반 EC2 수동 롤백 프로세스 정립
 
@@ -72,3 +77,4 @@ FE, BE, AI의 서비스 로그를 CloudWatch에서 중앙 관리 가능
 
 ## [침해사고 분석 및 대응 보고서](https://github.com/100-hours-a-week/19-team-project-wiki/wiki/%5BCL%5D-M5-%E2%80%90-%EC%B9%A8%ED%95%B4%EC%82%AC%EA%B3%A0-%EB%B6%84%EC%84%9D-%EB%B0%8F-%EB%8C%80%EC%9D%91-%EB%B3%B4%EA%B3%A0%EC%84%9C)
 실제 발생한 침해사고 기반 원인 및 대응 1차 분석 보고서
+
