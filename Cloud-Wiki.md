@@ -49,7 +49,7 @@ kubeadm 기반 Kubernetes 클러스터 구성 및 워크로드 운영
 
 | 레이어 | SLI/SLO 설계 문서 | CD 검증 절차 문서 |
 | ---- | ------- | ------------- |
-| AI | [SLI/SLO 설계 문서](https://github.com/100-hours-a-week/19-team-project-wiki/wiki/%5BCL%5D-M4-%E2%80%90-SLI-SLO-%EC%84%A4%EA%B3%84-(AI)) | [CD 검증 절차 문서]() |
+| AI | [SLI/SLO 설계 문서](https://github.com/100-hours-a-week/19-team-project-wiki/wiki/%5BCL%5D-M4-%E2%80%90-SLI-SLO-%EC%84%A4%EA%B3%84-(AI)) | - |
 | FE | [SLI/SLO 설계 문서](https://github.com/100-hours-a-week/19-team-project-wiki/wiki/%5BCL%5D-M4-%E2%80%90-SLI-SLO-%EC%84%A4%EA%B3%84-(FE)) | [CD 검증 절차 문서](https://github.com/100-hours-a-week/19-team-project-wiki/wiki/%5BCL%5D-M4-%E2%80%90-SLI-SLO-%EA%B8%B0%EB%B0%98-CD-%EA%B2%80%EC%A6%9D-%EC%A0%88%EC%B0%A8-(FE)) |
 | BE | [SLI/SLO 설계 문서](https://github.com/100-hours-a-week/19-team-project-wiki/wiki/%5BCL%5D-M4-%E2%80%90-SLI-SLO-%EC%84%A4%EA%B3%84-(BE)) | [CD 검증 절차 문서](https://github.com/100-hours-a-week/19-team-project-wiki/wiki/%5BCL%5D-M4-%E2%80%90-SLI-SLO-%EA%B8%B0%EB%B0%98-CD-%EA%B2%80%EC%A6%9D-%EC%A0%88%EC%B0%A8-(BE)) |
 
