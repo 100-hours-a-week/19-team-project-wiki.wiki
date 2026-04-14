@@ -77,7 +77,7 @@
 
 | 대시보드 이름             | 목적                                | 주요 모니터링 대상                    |
 |--------------------------|-------------------------------------|----------------------------------------|
-| `ReFit-Infra-Overview`  | 인프라 전체 상태 개요               | EC2 상태, OS 메모리/디스크, RDS 자원   |
+| `ReFit-Infra-Overview`  | 인프라 전체 상태 개요               | EC2 상태, OS 메모리/디스크, DB 자원   |
 | `ReFit-Backend`         | Backend 서비스 상태·성능 모니터링   | HTTP 요청량/오류, 지연, DB 풀, JVM    |
 | `ReFit-Frontend`        | Frontend 서비스 및 Web Vitals       | 프로세스 상태, LCP/FCP/CLS/INP        |
 | `ReFit-AI`              | AI(이력서 분석 등) 기능 모니터링    | 성공률, 지연, 요청량, AI 프로세스 상태 |
@@ -103,11 +103,11 @@
 - **호스트 자원 (CloudWatch Agent)**
   - `CWAgent - mem_used_percent`
   - `CWAgent - disk_used_percent` (루트 디스크 `/`)
-- **RDS 자원**
-  - `AWS/RDS - CPUUtilization`
-  - `AWS/RDS - FreeableMemory`
-  - `AWS/RDS - DatabaseConnections`
-  - `AWS/RDS - FreeStorageSpace`, `ReadIOPS`, `WriteIOPS`, `ReadLatency`, `WriteLatency`
+- **DB 자원**
+  - `Hikari - CPUUtilization`
+  - `Hikari - FreeableMemory`
+  - `Hikari - DatabaseConnections`
+  - `Hikari - FreeStorageSpace`, `ReadIOPS`, `WriteIOPS`, `ReadLatency`, `WriteLatency`
 
 #### 3.2.2 `ReFit-Backend`
 
@@ -215,7 +215,7 @@
 
 ## 5. 알람 상세 목록
 
-### 5.1 인프라 자원 알람 (EC2 / 호스트 / RDS)
+### 5.1 인프라 자원 알람 (EC2 / 호스트 / DB)
 
 | 알람 이름                          | 카테고리      | 메트릭/표현식                                                                 | 조건 (요약)                            |
 |-----------------------------------|---------------|------------------------------------------------------------------------------|----------------------------------------|
@@ -223,16 +223,16 @@
 | `REFIT-EC2-High-CPU`             | EC2 CPU       | `AWS/EC2 - CPUUtilization`                                                  | 5분 간격, 3회 연속 `>= 90%`           |
 | `REFIT-Host-Memory-High`         | 호스트 메모리 | `CWAgent - mem_used_percent`                                                | 5분 간격, 3회 연속 `>= 90%`           |
 | `REFIT-Host-Disk-Usage-High`     | 호스트 디스크 | `CWAgent - disk_used_percent`                                               | 1시간 간격, 1회 `>= 90%`              |
-| `REFIT-RDS-High-CPU`             | RDS CPU       | `AWS/RDS - CPUUtilization`                                                  | 5분 간격, 3회 연속 `>= 90%`           |
-| `REFIT-RDS-Low-Memory`           | RDS 메모리    | Metric Math: `100 * (1 - FreeableMemory / 2GiB)`                             | 5분 간격, 3회 연속 `>= 90%`           |
-| `REFIT-RDS-Low-Storage`          | RDS 스토리지  | Metric Math: `100 * (1 - FreeStorageSpace / 20GiB)`                          | 1시간 간격, 1회 `>= 90%`              |
-| `REFIT-RDS-Too-Many-Connections` | RDS 커넥션    | `AWS/RDS - DatabaseConnections`                                             | 5분 간격, 3회 연속 `>= 80`            |
+| `REFIT-DB-High-CPU`             | DB CPU       | `DB - CPUUtilization`                                                  | 5분 간격, 3회 연속 `>= 90%`           |
+| `REFIT-DB-Low-Memory`           | DB 메모리    | Metric Math: `100 * (1 - FreeableMemory / 2GiB)`                             | 5분 간격, 3회 연속 `>= 90%`           |
+| `REFIT-DB-Low-Storage`          | DB 스토리지  | Metric Math: `100 * (1 - FreeStorageSpace / 20GiB)`                          | 1시간 간격, 1회 `>= 90%`              |
+| `REFIT-DB-Too-Many-Connections` | DB 커넥션    | `DB - DatabaseConnections`                                             | 5분 간격, 3회 연속 `>= 80`            |
 
 각 알람의 설명(`AlarmDescription`)에는 다음과 같은 형태의 조치 가이드가 포함되어 Discord로 전송됩니다.
 
-- 예시: `REFIT-RDS-Too-Many-Connections`  
-  - 1줄차: `RDS DB 연결 수 임계값 이상 (풀 고갈 위험)`  
-  - 2줄차: `앱 커넥션 풀 설정·RDS max_connections 확인, 누수 여부 점검 필요`
+- 예시: `REFIT-DB-Too-Many-Connections`  
+  - 1줄차: `DB DB 연결 수 임계값 이상 (풀 고갈 위험)`  
+  - 2줄차: `앱 커넥션 풀 설정·DB max_connections 확인, 누수 여부 점검 필요`
 
 ### 5.2 서비스 생존/헬스 알람 (Frontend / Backend / AI)
 
@@ -269,8 +269,8 @@
   `최근 배포·에러 로그 확인, 롤백 또는 장애조치 필요`
 - `DB 커넥션 풀 거의 고갈 (풀 포화)`  
   `Active/Pending·느린 쿼리 확인, 쿼리 최적화 또는 풀 크기 조정 필요`
-- `DB 커넥션 타임아웃 반복 (풀/RDS 병목)`  
-  `풀·RDS CPU/IO 확인, 트래픽·쿼리 조절 또는 스케일업 필요`
+- `DB 커넥션 타임아웃 반복 (풀/DB 병목)`  
+  `풀·DB CPU/IO 확인, 트래픽·쿼리 조절 또는 스케일업 필요`
 
 ### 5.4 AI 기능 품질 알람 (이력서 분석)
 
@@ -304,8 +304,8 @@
     - 예: `Threshold Crossed: 3 out of the last 3 datapoints [...] were greater than or equal to the threshold (80.0)`  
   - 2줄차 이후: CloudWatch `AlarmDescription` (한국어 설명, 줄바꿈 포함)  
     - 예:  
-      - `RDS DB 연결 수 임계값 이상 (풀 고갈 위험)`  
-      - `앱 커넥션 풀 설정·RDS max_connections 확인, 누수 여부 점검 필요`
+      - `DB DB 연결 수 임계값 이상 (풀 고갈 위험)`  
+      - `앱 커넥션 풀 설정·DB max_connections 확인, 누수 여부 점검 필요`
 - **기타 필드**
   - `State`: `ALARM` 또는 `OK`
   - `Timestamp`: SNS 이벤트 타임스탬프
@@ -314,7 +314,7 @@
 
 운영자는 Discord 알림에서 다음 순서로 상황을 파악할 수 있습니다.
 
-- 제목: **어떤 알람이 울렸는지** (예: `REFIT-RDS-Too-Many-Connections`)
+- 제목: **어떤 알람이 울렸는지** (예: `REFIT-DB-Too-Many-Connections`)
 - NewStateReason: **어떤 메트릭이 어떤 임계값을 넘었는지**
 - AlarmDescription:
   - 1줄: **무슨 종류의 문제인지 / 위험 요약**
