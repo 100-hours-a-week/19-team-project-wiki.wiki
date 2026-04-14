@@ -9,7 +9,6 @@
 
 - **인프라**
   - 단일 EC2 인스턴스 위에서 **Frontend / Backend / AI 서비스**가 컨테이너 형태로 동작합니다.
-  - 단일 PostgreSQL RDS 인스턴스를 사용합니다.
   - EC2에는 CloudWatch Agent가 설치되어 OS 레벨(메모리·디스크 등) 메트릭을 수집합니다.
 - **서비스 구성**
   - Backend: Spring Boot 기반 REST API (Actuator를 통한 헬스·메트릭 노출)
