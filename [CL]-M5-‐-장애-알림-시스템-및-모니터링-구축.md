@@ -38,9 +38,9 @@
 ### 2.1 인프라 구성
 
 - **EC2 단일 인스턴스**
-  - Frontend / Backend / AI 서비스 컨테이너가 동일 EC2 인스턴스 위에서 동작합니다.
-- **RDS (PostgreSQL)**
-  - 단일 PostgreSQL RDS 인스턴스를 사용합니다 (예: `db.t4g.small`, 메모리 2 GiB, 스토리지 20 GiB 수준).
+  - Frontend / Backend / AI 서비스가 동일 EC2 인스턴스 위에서 동작합니다.
+- **EC2 PostgreSQL**
+  - EC2 내 로컬 DB(PostgreSQL)를 사용합니다.
 - **CloudWatch Agent**
   - EC2 OS 레벨 메트릭(`mem_used_percent`, `disk_used_percent` 등)을 CloudWatch로 전송합니다.
 
